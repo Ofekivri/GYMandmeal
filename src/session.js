@@ -122,6 +122,28 @@ export function swapExercise(ex, name, logs) {
   };
 }
 
+// "Copy down" (8 reps instead of the planned 12, say): what was typed in one
+// set, written into every set below it, done or not (their ✓ stays). The sets
+// above it stay as they are (a lighter warm-up set, say). Nothing is copied
+// until the trainee taps the button.
+const typedValue = (set, field) => String(set?.[field] ?? '').trim();
+
+// The typed fields worth offering: they have a value and differ in at least
+// one set below. Weight first, then reps; [] = nothing to offer.
+export function copyDownFields(ex, from, fields) {
+  const src = ex?.sets?.[from];
+  if (!src) return [];
+  return ['weight', 'reps'].filter(f => fields.includes(f) && typedValue(src, f)
+    && ex.sets.some((s, i) => i > from && typedValue(s, f) !== typedValue(src, f)));
+}
+
+export function copySetDown(ex, from, fields) {
+  const src = ex.sets[from];
+  if (!src) return ex;
+  const patch = Object.fromEntries(fields.map(f => [f, typedValue(src, f)]));
+  return { ...ex, sets: ex.sets.map((s, i) => (i > from ? { ...s, ...patch } : s)) };
+}
+
 // "" → null, "12,5" → 12.5.
 export const toNumber = v => {
   const n = parseFloat(String(v ?? '').replace(',', '.'));

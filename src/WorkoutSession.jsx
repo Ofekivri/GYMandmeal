@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { countDoneSets, durationMinutes, formatSet, sessionToLog, swapExercise, normalizeName, videoUrl, demoUrl, DEMO_CREDIT_URL } from './session';
+import { countDoneSets, durationMinutes, formatSet, sessionToLog, swapExercise, copyDownFields, copySetDown, normalizeName, videoUrl, demoUrl, DEMO_CREDIT_URL } from './session';
 import { newRecords } from './records';
 import { shortDate, todayKey } from './dates';
 import { countOf } from './hebrew';
@@ -13,9 +13,12 @@ import { EffortPicker } from './ActivitySession';
 // An exercise can be swapped for this session only, before any of its sets
 // is done. "▶ הדגמה" shows the exercise's 3D animation inside the app; with
 // no animation (or when it can't load), "▶ סרטון" opens YouTube instead.
+// After weight or reps are typed in a set, "↓ העתקה לסטים הבאים" copies what
+// was typed to the sets below it (copySetDown).
 export default function WorkoutSession({ session, logs, knownNames = new Map(), onChange, onFinish, onDiscard }) {
   const [finishing, setFinishing] = useState(false);
   const [swapName, setSwapName] = useState(null); // null = not swapping
+  const [lastTyped, setLastTyped] = useState(null); // { ex, set, fields }: the set last typed in, for copying down
   const [showDemo, setShowDemo] = useState(false); // stays open from one exercise to the next
   const [failedDemo, setFailedDemo] = useState(null);
   const [confirmExit, setConfirmExit] = useState(false);
@@ -34,7 +37,21 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
     setExercise(idx, e => ({ ...e, sets: e.sets.map((s, k) => (k === si ? { ...s, ...fields } : s)) }));
   const addSet = () => setExercise(idx, e => ({ ...e, sets: [...e.sets, { ...e.sets[e.sets.length - 1], done: false }] }));
   const removeSet = () => setExercise(idx, e => (e.sets.length > 1 ? { ...e, sets: e.sets.slice(0, -1) } : e));
-  const goTo = i => { setError(''); setSwapName(null); onChange({ ...session, current: i }); };
+  const goTo = i => { setError(''); setSwapName(null); setLastTyped(null); onChange({ ...session, current: i }); };
+
+  // Typing in a set remembers which set and which fields, for copying down.
+  const typeIn = (si, field, value) => {
+    setLastTyped(t => {
+      const same = t?.ex === idx && t.set === si;
+      return { ex: idx, set: si, fields: same ? [...new Set([...t.fields, field])] : [field] };
+    });
+    setSet(si, { [field]: value });
+  };
+  const copyFields = lastTyped?.ex === idx ? copyDownFields(ex, lastTyped.set, lastTyped.fields) : [];
+  const copyDown = () => {
+    setExercise(idx, e => copySetDown(e, lastTyped.set, copyFields));
+    setLastTyped(null);
+  };
 
   // Saved with the spelling already in use, as in the workout editor.
   const swap = () => {
@@ -43,6 +60,7 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
     const name = knownNames.get(normalizeName(typed)) || typed;
     setError('');
     setSwapName(null);
+    setLastTyped(null);
     if (normalizeName(name) !== normalizeName(ex.name)) setExercise(idx, e => swapExercise(e, name, logs));
   };
 
@@ -201,14 +219,17 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
             <div key={si} className={`set-row${s.done ? ' done' : ''}`}>
               <span className="muted">{si + 1}</span>
               <input className="input" inputMode="decimal" value={s.weight} placeholder="—" aria-label={`משקל סט ${si + 1}`}
-                onChange={e => setSet(si, { weight: e.target.value })} />
+                onChange={e => typeIn(si, 'weight', e.target.value)} />
               <input className="input" inputMode="numeric" value={s.reps} aria-label={`חזרות סט ${si + 1}`}
-                onChange={e => setSet(si, { reps: e.target.value })} />
+                onChange={e => typeIn(si, 'reps', e.target.value)} />
               <button className={`check${s.done ? ' on' : ''}`} onClick={() => setSet(si, { done: !s.done })}
                 aria-label={s.done ? `ביטול סימון סט ${si + 1}` : `סימון סט ${si + 1} כבוצע`} aria-pressed={s.done}>✓</button>
             </div>
           ))}
         </div>
+        {copyFields.length > 0 && (
+          <button className="btn btn-block copy-down" onClick={copyDown}>↓ העתקה לסטים הבאים: {copyLabel(ex.sets[lastTyped.set], copyFields)}</button>
+        )}
         <div className="plan-actions">
           <button className="btn btn-ghost" onClick={addSet}>+ הוספת סט</button>
           {ex.sets.length > 1 && <button className="btn btn-ghost" onClick={removeSet}>הסרת הסט האחרון</button>}
@@ -230,4 +251,14 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
       )}
     </div>
   );
+}
+
+// What the copy button writes into the sets below: "30 ק״ג", "8 חזרות", or
+// "30 ק״ג × 8" (short enough for one line on a narrow phone).
+function copyLabel(set, fields) {
+  const weight = `${String(set.weight).trim()} ק״ג`;
+  const reps = String(set.reps).trim();
+  if (fields.length === 2) return `${weight} × ${reps}`;
+  if (fields[0] === 'weight') return weight;
+  return reps === '1' ? 'חזרה אחת' : `${reps} חזרות`;
 }
