@@ -1,3 +1,5 @@
+// First, so it catches errors from the very start and times the open.
+import './track';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 // Heebo ships with the app (not from Google Fonts), so it never holds up the

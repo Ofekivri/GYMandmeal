@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { deleteLog, markCoachNoteSeen } from './data';
 import { dayLabel } from './dates';
 import { durationMinutes, formatSet, isActivity, hasNewCoachNote, EFFORT_LABELS } from './session';
 import { recordsByLog } from './records';
 import { setsCount } from './hebrew';
 import { withCode } from './errors';
+import { setScreen } from './track';
 import LogEditor from './LogEditor';
 import Progress from './Progress';
 import { CoachNoteView, CoachNoteForm } from './CoachNote';
@@ -21,6 +22,7 @@ export default function History({ uid, editorUid, logs, error, isOwner, canCoach
   const [confirmId, setConfirmId] = useState(null);
   const [deleteError, setDeleteError] = useState('');
   const records = useMemo(() => recordsByLog(logs || []), [logs]);
+  useEffect(() => { setScreen(view === 'exercises' ? 'progress' : 'history'); }, [view]);
 
   const toggle = log => {
     const opening = openId !== log.id;
@@ -80,7 +82,8 @@ export default function History({ uid, editorUid, logs, error, isOwner, canCoach
           return (
             <div key={log.id} className="card">
               <button className="workout-row" style={{ background: 'none', border: 'none', padding: 0 }}
-                onClick={() => toggle(log)} aria-expanded={open}>
+                onClick={() => toggle(log)} aria-expanded={open}
+                data-track={open ? 'סגירת אימון בהיסטוריה' : 'פתיחת אימון בהיסטוריה'} data-track-detail={log.id}>
                 <div style={{ flex: 1 }}>
                   <div className="title">
                     {log.workoutName}

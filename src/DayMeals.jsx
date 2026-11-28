@@ -114,7 +114,7 @@ export default function DayMeals({ uid, editorUid, date, today, meals, mealsByDa
     const meal = meals.find(m => m.id === editingId);
     if (!editText.trim() && !meal?.photoId) return setError('כתבו מה בארוחה.');
     run(async () => {
-      await updateMeal(uid, editingId, { text: editText.trim(), slot: editSlot });
+      await updateMeal(uid, editingId, { text: editText.trim(), slot: editSlot }, meal);
       setEditingId(null);
     });
   };
@@ -125,7 +125,7 @@ export default function DayMeals({ uid, editorUid, date, today, meals, mealsByDa
     e.preventDefault();
     if (!actual.trim()) return setError('כתבו מה אכלתם בפועל.');
     run(async () => {
-      await updateMeal(uid, differentId, { eatenAt: Date.now(), actual: actual.trim() });
+      await updateMeal(uid, differentId, { eatenAt: Date.now(), actual: actual.trim() }, meals.find(m => m.id === differentId));
       setDifferentId(null);
     });
   };
@@ -216,10 +216,10 @@ export default function DayMeals({ uid, editorUid, date, today, meals, mealsByDa
                 {editingId !== m.id && differentId !== m.id && (
                   <div className="plan-actions">
                     {eaten ? (
-                      <button className="btn btn-ghost btn-small" onClick={() => run(() => updateMeal(uid, m.id, { eatenAt: null, actual: '' }))}>ביטול הסימון</button>
+                      <button className="btn btn-ghost btn-small" onClick={() => run(() => updateMeal(uid, m.id, { eatenAt: null, actual: '' }, m))}>ביטול הסימון</button>
                     ) : (
                       <>
-                        <button className="btn btn-small" onClick={() => run(() => updateMeal(uid, m.id, { eatenAt: Date.now(), actual: '' }))}>אכלתי</button>
+                        <button className="btn btn-small" onClick={() => run(() => updateMeal(uid, m.id, { eatenAt: Date.now(), actual: '' }, m))}>אכלתי</button>
                         <button className="btn btn-ghost btn-small" onClick={() => openDifferent(m)}>אכלתי משהו אחר</button>
                         <button className="btn btn-ghost btn-small" onClick={() => openEdit(m)}>עריכה</button>
                       </>

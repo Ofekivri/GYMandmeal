@@ -6,6 +6,7 @@ import DayMeals from './DayMeals';
 import WeekNav from './WeekNav';
 import { todayKey, addDays, weekStart, weekDays, fromKey, dayLabel, DAY_LETTERS } from './dates';
 import { withCode } from './errors';
+import { appReady } from './track';
 
 const MISSED_LOOKBACK_DAYS = 14;
 // How far back plan items and meals are loaded (keeps Firestore reads low).
@@ -31,7 +32,10 @@ export default function Planner({ uid, editorUid, workouts, onGoToLibrary, onSta
   useEffect(() => {
     setPlan(null);
     setError('');
-    return listenPlan(uid, addDays(todayKey(), -WINDOW_DAYS), setPlan, err => {
+    return listenPlan(uid, addDays(todayKey(), -WINDOW_DAYS), (items, fromCache) => {
+      setPlan(items);
+      appReady({ view: 'plan', fromCache });
+    }, err => {
       console.error('[plan] listen failed', err);
       setError(withCode('לא הצלחנו לטעון את התכנון. בדקו את החיבור ונסו שוב.', err));
       setPlan([]);
@@ -94,7 +98,7 @@ export default function Planner({ uid, editorUid, workouts, onGoToLibrary, onSta
   });
 
   const moveTo = (item, date) => run(async () => {
-    await updatePlanItem(uid, item.id, { date });
+    await updatePlanItem(uid, item.id, { date }, item);
     setMovingId(null);
   });
 
@@ -132,7 +136,7 @@ export default function Planner({ uid, editorUid, workouts, onGoToLibrary, onSta
           const dayMeals = mealsByDate[key] || [];
           const eatenMeals = dayMeals.filter(m => m.eatenAt).length;
           return (
-            <button key={key} onClick={() => selectDay(key)}
+            <button key={key} onClick={() => selectDay(key)} data-track="יום בשבוע" data-track-detail={key}
               className={`day${key === selected ? ' selected' : ''}${key === today ? ' today' : ''}`}
               aria-label={`${dayLabel(key)}, ${workoutsCount(items.length)}, ${mealsCount(dayMeals.length)}`}>
               <span className="day-letter">{DAY_LETTERS[fromKey(key).getDay()]}</span>
@@ -170,16 +174,16 @@ export default function Planner({ uid, editorUid, workouts, onGoToLibrary, onSta
               {!item.logId && (
                 <div className="plan-actions">
                   {item.doneAt ? (
-                    <button className="btn btn-ghost" onClick={() => run(() => updatePlanItem(uid, item.id, { doneAt: null }))}>ביטול הסימון</button>
+                    <button className="btn btn-ghost" onClick={() => run(() => updatePlanItem(uid, item.id, { doneAt: null }, item))}>ביטול הסימון</button>
                   ) : (
                     <>
                       {workout && <button className="btn btn-primary" onClick={() => onStart(workout, item)}>התחלת אימון</button>}
-                      <button className="btn" onClick={() => { run(() => updatePlanItem(uid, item.id, { doneAt: Date.now() })); onMarkedDone?.(); }}>סימון כבוצע</button>
+                      <button className="btn" onClick={() => { run(() => updatePlanItem(uid, item.id, { doneAt: Date.now() }, item)); onMarkedDone?.(); }}>סימון כבוצע</button>
                       {isMissed(item) && <button className="btn" onClick={() => moveTo(item, today)}>העברה להיום</button>}
                       <button className="btn btn-ghost" onClick={() => setMovingId(movingId === item.id ? null : item.id)}>העברה ליום אחר</button>
                     </>
                   )}
-                  <button className="btn btn-ghost" onClick={() => run(() => deletePlanItem(uid, item.id))}>הסרה</button>
+                  <button className="btn btn-ghost" onClick={() => run(() => deletePlanItem(uid, item.id, item))}>הסרה</button>
                 </div>
               )}
               {movingId === item.id && (
@@ -207,7 +211,8 @@ export default function Planner({ uid, editorUid, workouts, onGoToLibrary, onSta
               ) : (
                 <div className="list">
                   {workouts.map(w => (
-                    <button key={w.id} className="btn btn-block" style={{ textAlign: 'start' }} onClick={() => place(w)}>
+                    <button key={w.id} className="btn btn-block" style={{ textAlign: 'start' }} onClick={() => place(w)}
+                      data-track="בחירת אימון לשיבוץ" data-track-detail={w.id}>
                       {w.name} <span className="muted">· {workoutSubtitle(w)}</span>
                     </button>
                   ))}

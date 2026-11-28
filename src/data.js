@@ -1,11 +1,13 @@
 // Firestore access for the gym app. Everything lives under trainees/{uid}
 // (see firestore.rules in the ACL-Tracker repo): the trainee owns it, the
-// admin can read + write all of it.
+// admin can read + write all of it. Every write is logged for usage analysis
+// (trackWrite in track.js): what changed, never the typed text.
 import {
   collection, doc, getDoc, getDocFromCache, getDocs, onSnapshot, setDoc, addDoc, updateDoc, deleteDoc, writeBatch,
   query, orderBy, limit, where,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { trackWrite } from './track';
 
 // Admin = the email stored in config/settings.adminEmail — the same source
 // the security rules' isAdmin() checks, so the UI and the rules agree.
@@ -50,7 +52,7 @@ export function listenTrainee(uid, onData, onError) {
 }
 
 export function markAfterWorkoutMessageShown(uid) {
-  return updateDoc(doc(db, 'trainees', uid), { afterWorkoutMessageShownAt: Date.now() });
+  return trackWrite('after_message_closed', uid, {}, updateDoc(doc(db, 'trainees', uid), { afterWorkoutMessageShownAt: Date.now() }));
 }
 
 // Live list of a trainee's workouts, oldest first.
@@ -69,16 +71,19 @@ export function listenWorkouts(uid, onData, onError) {
 export async function saveWorkout(uid, workout, editorUid) {
   const { id, ...fields } = workout;
   const payload = { ...fields, updatedAt: Date.now(), updatedBy: editorUid };
+  const about = { kind: fields.kind || 'strength', exercises: (fields.exercises || []).length };
   if (id) {
-    await setDoc(doc(db, 'trainees', uid, 'workouts', id), payload, { merge: true });
+    await trackWrite('workout_edit', uid, { workoutId: id, ...about },
+      setDoc(doc(db, 'trainees', uid, 'workouts', id), payload, { merge: true }));
     return id;
   }
-  const ref = await addDoc(collection(db, 'trainees', uid, 'workouts'), { ...payload, createdAt: Date.now() });
+  const ref = await trackWrite('workout_create', uid, about,
+    addDoc(collection(db, 'trainees', uid, 'workouts'), { ...payload, createdAt: Date.now() }));
   return ref.id;
 }
 
 export function deleteWorkout(uid, id) {
-  return deleteDoc(doc(db, 'trainees', uid, 'workouts', id));
+  return trackWrite('workout_delete', uid, { workoutId: id }, deleteDoc(doc(db, 'trainees', uid, 'workouts', id)));
 }
 
 // ─── Plan: a workout placed on a date ───────────────────────────────────────
@@ -88,16 +93,18 @@ export function deleteWorkout(uid, id) {
 
 // Only plan items from sinceKey on, so every open doesn't re-read the whole
 // history (finished workouts stay in logs).
+// onData(items, fromCache): fromCache is true while the items come from the
+// on-device cache (the usage log times the first screen with it).
 export function listenPlan(uid, sinceKey, onData, onError) {
   return onSnapshot(
     query(collection(db, 'trainees', uid, 'plan'), where('date', '>=', sinceKey)),
-    snap => onData(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    snap => onData(snap.docs.map(d => ({ id: d.id, ...d.data() })), snap.metadata.fromCache),
     onError,
   );
 }
 
 export function addPlanItem(uid, { date, workout }, editorUid) {
-  return addDoc(collection(db, 'trainees', uid, 'plan'), {
+  return trackWrite('plan_add', uid, { date, workoutId: workout.id }, addDoc(collection(db, 'trainees', uid, 'plan'), {
     date,
     workoutId: workout.id,
     workoutName: workout.name,
@@ -105,15 +112,20 @@ export function addPlanItem(uid, { date, workout }, editorUid) {
     logId: null,
     createdAt: Date.now(),
     createdBy: editorUid,
-  });
+  }));
 }
 
-export function updatePlanItem(uid, id, fields) {
-  return updateDoc(doc(db, 'trainees', uid, 'plan', id), fields);
+// item: the plan item as shown, only for the usage log (its date before the
+// change).
+export function updatePlanItem(uid, id, fields, item = null) {
+  const event = 'doneAt' in fields ? (fields.doneAt ? 'plan_done' : 'plan_undone') : 'plan_move';
+  return trackWrite(event, uid, { planId: id, date: item?.date, to: fields.date },
+    updateDoc(doc(db, 'trainees', uid, 'plan', id), fields));
 }
 
-export function deletePlanItem(uid, id) {
-  return deleteDoc(doc(db, 'trainees', uid, 'plan', id));
+export function deletePlanItem(uid, id, item = null) {
+  return trackWrite('plan_remove', uid, { planId: id, date: item?.date, done: item ? !!item.doneAt : undefined },
+    deleteDoc(doc(db, 'trainees', uid, 'plan', id)));
 }
 
 // ─── Logs: finished workouts ────────────────────────────────────────────────
@@ -141,7 +153,16 @@ export function listenLogs(uid, onData, onError) {
 // Saves the log and marks the plan item done in one atomic write. A planned
 // workout moves to the day it was actually done; an unplanned one gets a new
 // plan item so the planner shows it.
-export async function finishSession(uid, { log, planId }, editorUid) {
+export function finishSession(uid, { log, planId }, editorUid) {
+  const minutes = log.durationMin ?? (log.startedAt ? Math.round((log.finishedAt - log.startedAt) / 60000) : null);
+  return trackWrite('workout_log', uid, {
+    workoutId: log.workoutId, kind: log.kind || 'strength', date: log.date, planned: !!planId,
+    exercises: log.exercises.length, sets: log.exercises.reduce((n, e) => n + e.sets.length, 0),
+    effort: log.effort ?? null, minutes, hasNote: !!log.note,
+  }, saveFinished(uid, { log, planId }, editorUid));
+}
+
+async function saveFinished(uid, { log, planId }, editorUid) {
   const commit = async existingPlanId => {
     const batch = writeBatch(db);
     const logRef = doc(collection(db, 'trainees', uid, 'logs'));
@@ -182,7 +203,7 @@ export async function deleteLog(uid, log) {
       else batch.update(planRef, { doneAt: null, logId: null });
     }
   }
-  await batch.commit();
+  await trackWrite('log_delete', uid, { logId: log.id, date: log.date, kind: log.kind || 'strength' }, batch.commit());
 }
 
 // Edits a finished workout. A new date moves its plan item along, as
@@ -195,18 +216,29 @@ export async function updateLog(uid, log, fields, editorUid) {
     const planSnap = await getDoc(planRef);
     if (planSnap.exists() && planSnap.data().logId === log.id) batch.update(planRef, { date: fields.date });
   }
-  await batch.commit();
+  // What was fixed (the date, a weight, the effort…), to see what people
+  // get wrong while logging.
+  const changed = Object.keys(fields).filter(k => JSON.stringify(canonical(fields[k])) !== JSON.stringify(canonical(log[k])));
+  await trackWrite('log_edit', uid, { logId: log.id, date: log.date, changed }, batch.commit());
 }
+
+// A value to compare by: Firestore returns map keys sorted, and an empty
+// note may be stored as "" or be missing.
+const canonical = v => (Array.isArray(v) ? v.map(canonical)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canonical(v[k])]))
+    : v === '' || v === undefined ? null : v);
 
 // The admin's note on a finished workout; an empty text removes it.
 export function saveCoachNote(uid, logId, text, coachName) {
-  return updateDoc(doc(db, 'trainees', uid, 'logs', logId), text
-    ? { coachNote: text, coachNoteAt: Date.now(), coachName }
-    : { coachNote: '', coachNoteAt: null });
+  return trackWrite(text ? 'coach_note' : 'coach_note_remove', uid, { logId, chars: text.length },
+    updateDoc(doc(db, 'trainees', uid, 'logs', logId), text
+      ? { coachNote: text, coachNoteAt: Date.now(), coachName }
+      : { coachNote: '', coachNoteAt: null }));
 }
 
 export function markCoachNoteSeen(uid, logId) {
-  return updateDoc(doc(db, 'trainees', uid, 'logs', logId), { coachNoteSeenAt: Date.now() });
+  return trackWrite('coach_note_seen', uid, { logId },
+    updateDoc(doc(db, 'trainees', uid, 'logs', logId), { coachNoteSeenAt: Date.now() }));
 }
 
 // ─── Meals: free-text meals placed on a date ───────────────────────────────
@@ -233,11 +265,17 @@ export async function addMeal(uid, { date, slot, text, eaten = false, photo = nu
     photoId: photo ? addPhoto(batch, uid, { mealId: mealRef.id, date, photo }, editorUid) : null,
     createdAt: Date.now(), createdBy: editorUid,
   });
-  await batch.commit();
+  await trackWrite('meal_add', uid, { mealId: mealRef.id, date, slot, eaten, photo: !!photo, hasText: !!text }, batch.commit());
 }
 
-export function updateMeal(uid, id, fields) {
-  return updateDoc(doc(db, 'trainees', uid, 'meals', id), fields);
+// meal: the meal as shown, only for the usage log (its day and slot).
+export function updateMeal(uid, id, fields, meal = null) {
+  const event = 'eatenAt' in fields
+    ? (fields.eatenAt ? (fields.actual ? 'meal_eaten_other' : 'meal_eaten') : 'meal_unmark')
+    : 'meal_edit';
+  const slotChanged = event === 'meal_edit' && !!meal && !!fields.slot && fields.slot !== meal.slot;
+  return trackWrite(event, uid, { mealId: id, date: meal?.date, slot: meal?.slot, to: slotChanged ? fields.slot : undefined },
+    updateDoc(doc(db, 'trainees', uid, 'meals', id), fields));
 }
 
 // A meal's photo goes with it.
@@ -245,10 +283,12 @@ export async function deleteMeal(uid, meal) {
   const batch = writeBatch(db);
   batch.delete(doc(db, 'trainees', uid, 'meals', meal.id));
   if (meal.photoId) batch.delete(doc(db, 'trainees', uid, 'mealPhotos', meal.photoId));
-  await batch.commit();
+  await trackWrite('meal_delete', uid, {
+    mealId: meal.id, date: meal.date, slot: meal.slot, eaten: !!meal.eatenAt, photo: !!meal.photoId,
+  }, batch.commit());
 }
 
-// Adds several meals in one write (copy a day / copy last week).
+// Adds several meals in one write (copy a day to another).
 export async function addMeals(uid, meals, editorUid) {
   const batch = writeBatch(db);
   meals.forEach(({ date, slot, text }, i) => {
@@ -256,7 +296,7 @@ export async function addMeals(uid, meals, editorUid) {
       date, slot, text, eatenAt: null, actual: '', createdAt: Date.now() + i, createdBy: editorUid,
     });
   });
-  await batch.commit();
+  await trackWrite('meals_copy', uid, { count: meals.length, to: meals[0]?.date }, batch.commit());
 }
 
 // ─── Meal photos ───────────────────────────────────────────────────────────
@@ -309,14 +349,17 @@ export async function setMealPhoto(uid, meal, { photo, eaten }, editorUid) {
   if (eaten && !meal.eatenAt) Object.assign(fields, { eatenAt: Date.now(), actual: '' });
   if (meal.photoId) batch.delete(doc(db, 'trainees', uid, 'mealPhotos', meal.photoId));
   batch.update(doc(db, 'trainees', uid, 'meals', meal.id), fields);
-  await batch.commit();
+  await trackWrite(meal.photoId ? 'meal_photo_replace' : 'meal_photo_add', uid, {
+    mealId: meal.id, date: meal.date, slot: meal.slot, marksEaten: 'eatenAt' in fields,
+    kb: Math.round((photo.src.length * 3) / 4 / 1024),
+  }, batch.commit());
 }
 
 export async function removeMealPhoto(uid, meal) {
   const batch = writeBatch(db);
   batch.delete(doc(db, 'trainees', uid, 'mealPhotos', meal.photoId));
   batch.update(doc(db, 'trainees', uid, 'meals', meal.id), { photoId: null });
-  await batch.commit();
+  await trackWrite('meal_photo_remove', uid, { mealId: meal.id, date: meal.date, slot: meal.slot }, batch.commit());
 }
 
 // ─── Admin overview ────────────────────────────────────────────────────────

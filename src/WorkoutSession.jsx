@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { countDoneSets, durationMinutes, formatSet, sessionToLog, swapExercise, copyDownFields, copySetDown, normalizeName, videoUrl, demoUrl, DEMO_CREDIT_URL } from './session';
 import { newRecords } from './records';
 import { shortDate, todayKey } from './dates';
 import { countOf } from './hebrew';
 import { withCode } from './errors';
 import { EffortPicker } from './ActivitySession';
+import { findExercise } from './exerciseLibrary';
+import { track, setScreen } from './track';
 
 // Doing a workout: one exercise at a time, weight × reps per set, ✓ to mark
 // a set done. Only done sets are saved. Every change goes through onChange,
@@ -24,6 +26,7 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
   const [confirmExit, setConfirmExit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useEffect(() => { setScreen(finishing ? 'workout_summary' : 'workout'); }, [finishing]);
 
   const total = session.exercises.length;
   const idx = Math.min(session.current, total - 1);
@@ -61,7 +64,10 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
     setError('');
     setSwapName(null);
     setLastTyped(null);
-    if (normalizeName(name) !== normalizeName(ex.name)) setExercise(idx, e => swapExercise(e, name, logs));
+    if (normalizeName(name) === normalizeName(ex.name)) return;
+    // Which exercises get swapped, and for what (a machine that's always busy?).
+    track('exercise_swap', { workoutId: session.workoutId, from: ex.name, to: name, inLibrary: !!findExercise(name) }, session.traineeUid);
+    setExercise(idx, e => swapExercise(e, name, logs));
   };
 
   const today = todayKey();
@@ -228,7 +234,10 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
           ))}
         </div>
         {copyFields.length > 0 && (
-          <button className="btn btn-block copy-down" onClick={copyDown}>↓ העתקה לסטים הבאים: {copyLabel(ex.sets[lastTyped.set], copyFields)}</button>
+          <button className="btn btn-block copy-down" onClick={copyDown}
+            data-track="↓ העתקה לסטים הבאים" data-track-detail={copyLabel(ex.sets[lastTyped.set], copyFields)}>
+            ↓ העתקה לסטים הבאים: {copyLabel(ex.sets[lastTyped.set], copyFields)}
+          </button>
         )}
         <div className="plan-actions">
           <button className="btn btn-ghost" onClick={addSet}>+ הוספת סט</button>

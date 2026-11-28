@@ -34,7 +34,8 @@ export default function MealPhoto({ uid, photoId, alt, onOpen }) {
     return <button type="button" className="btn btn-ghost btn-small" onClick={retry}>התמונה לא נטענה. נסו שוב</button>;
   }
   return (
-    <button type="button" className="meal-photo" onClick={onOpen} disabled={!src} aria-label={`הגדלת התמונה: ${alt}`}>
+    <button type="button" className="meal-photo" onClick={onOpen} disabled={!src} aria-label={`הגדלת התמונה: ${alt}`}
+      data-track="הגדלת התמונה">
       {src ? <img src={src} alt={alt} /> : <span className="meal-photo-loading" />}
     </button>
   );

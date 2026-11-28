@@ -123,8 +123,13 @@ export async function createDoc(s, collectionPath, data) {
 
 // Docs of a sub-collection (plan, meals, logs) whose `date` is in [from, to],
 // so reads don't grow with the whole history. parentPath: "trainees/UID".
-export async function listByDate(s, parentPath, collectionId, from, to) {
-  const f = (op, value) => ({ fieldFilter: { field: { fieldPath: 'date' }, op, value: toValue(value) } });
+export function listByDate(s, parentPath, collectionId, from, to) {
+  return listInRange(s, parentPath, collectionId, 'date', from, to);
+}
+
+// The same for any field (the usage logs' startedAt, say).
+export async function listInRange(s, parentPath, collectionId, field, from, to) {
+  const f = (op, value) => ({ fieldFilter: { field: { fieldPath: field }, op, value: toValue(value) } });
   const rows = await call(s, 'POST', `${base(s)}/${parentPath}:runQuery`, {
     structuredQuery: {
       from: [{ collectionId }],

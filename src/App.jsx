@@ -5,7 +5,7 @@ import {
   fetchIsAdmin, ensureTrainee, listenTrainee, listenTrainees, listenWorkouts, listenLogs, finishSession,
   markAfterWorkoutMessageShown,
 } from './data';
-import { buildSession, sessionToLog, loadSession, storeSession, knownExerciseNames, hasNewCoachNote } from './session';
+import { buildSession, sessionToLog, loadSession, storeSession, knownExerciseNames, hasNewCoachNote, countDoneSets } from './session';
 import { newRecords } from './records';
 import { todayKey, dayLabel } from './dates';
 import { countOf } from './hebrew';
@@ -20,6 +20,7 @@ import ExportButton from './ExportButton';
 import Overview from './Overview';
 import AfterWorkoutMessage from './AfterWorkoutMessage';
 import { withCode } from './errors';
+import { track, trackUser, setScreen, appReady, flush } from './track';
 
 // With no signal the save stays queued in Firestore's on-device cache; stop
 // waiting for the server after this long and let the trainee move on.
@@ -53,6 +54,15 @@ const TABS = [
   { id: 'workouts', label: 'אימונים' },
   { id: 'history', label: 'היסטוריה' },
 ];
+
+// What the usage log keeps about a workout in progress.
+const sessionStats = s => ({
+  workoutId: s.workoutId,
+  kind: s.kind || 'strength',
+  planned: !!s.planId,
+  exercises: s.exercises?.length ?? 0,
+  doneSets: s.exercises ? countDoneSets(s) : 0,
+});
 
 export default function App() {
   const [user, setUser] = useState(undefined); // undefined = still checking auth
@@ -117,7 +127,12 @@ export default function App() {
 
   // Resume a workout that was in progress on this device.
   useEffect(() => {
-    setSession(activeUid ? loadSession(activeUid) : null);
+    const draft = activeUid ? loadSession(activeUid) : null;
+    if (draft) {
+      track('workout_resume', { ...sessionStats(draft), minutes: Math.round((Date.now() - draft.startedAt) / 60000) }, draft.traineeUid);
+      appReady({ view: 'workout' });
+    }
+    setSession(draft);
   }, [activeUid]);
 
   useEffect(() => {
@@ -127,6 +142,7 @@ export default function App() {
   }, [notice]);
 
   useEffect(() => onAuthStateChanged(auth, u => {
+    trackUser(u);
     setError('');
     setEditing(null);
     setTab('plan');
@@ -180,13 +196,31 @@ export default function App() {
   const startSession = (workout, planItem = null) => {
     setEditing(null);
     setNotice('');
-    updateSession(buildSession({ traineeUid: activeUid, workout, planItem, logs }));
+    const next = buildSession({ traineeUid: activeUid, workout, planItem, logs });
+    track('workout_start', {
+      ...sessionStats(next), date: planItem?.date,
+      // How many exercises came with last time's numbers.
+      withLastTime: (next.exercises || []).filter(e => e.last).length,
+    }, activeUid);
+    updateSession(next);
+  };
+
+  const discardSession = () => {
+    track('workout_discard', { ...sessionStats(session), minutes: Math.round((Date.now() - session.startedAt) / 60000) }, session.traineeUid);
+    updateSession(null);
+  };
+
+  const switchTrainee = (uid, via) => {
+    track('trainee_switch', { self: uid === user.uid, via }, uid);
+    setActiveUid(uid);
+    setEditing(null);
   };
 
   // After a workout is finished or marked done: the admin's one-time message
   // for this user, if one is waiting. Never when the admin logs for someone.
   const showAfterWorkoutMessage = traineeUid => {
     if (traineeUid !== user.uid || !me?.afterWorkoutMessage || me.afterWorkoutMessageShownAt) return;
+    track('after_message_shown');
     setMessage({ text: me.afterWorkoutMessage, from: me.afterWorkoutMessageFrom || '' });
   };
 
@@ -199,6 +233,7 @@ export default function App() {
     const finished = session;
     const log = sessionToLog(finished);
     const records = newRecords(log, (logs || []).filter(l => l.date <= log.date));
+    if (records.length) track('new_records', { workoutId: log.workoutId, count: records.length }, finished.traineeUid);
     const write = finishSession(finished.traineeUid, { log, planId: finished.planId }, user.uid);
     write.catch(err => console.error('[session] background save failed', err));
     const outcome = await Promise.race([
@@ -217,13 +252,20 @@ export default function App() {
     showAfterWorkoutMessage(finished.traineeUid);
   };
 
+  // The screen shown, for the usage log (track.js). Sub-screens (the workout
+  // summary, progress by exercise) are set by their components.
+  const inSession = session && session.traineeUid === activeUid;
+  const screenName = user === undefined ? 'loading' : !user ? 'login'
+    : inSession ? (session.kind === 'activity' ? 'activity' : 'workout')
+      : editing ? 'editor' : tab;
+  useEffect(() => { setScreen(screenName); }, [screenName]);
+
   if (user === undefined) return <div className="center muted">טוען…</div>;
   if (!user) return <Login />;
 
   const firstName = (user.displayName || '').split(' ')[0];
   const active = (trainees || []).find(t => t.uid === activeUid);
   const listTitle = isAdmin && activeUid !== user.uid ? `האימונים של ${active?.name || ''}` : 'האימונים שלי';
-  const inSession = session && session.traineeUid === activeUid;
   const ownAccount = activeUid === user.uid;
   const newCoachNote = ownAccount && (logs || []).some(hasNewCoachNote);
 
@@ -231,14 +273,15 @@ export default function App() {
     <div className="page">
       <div className="header">
         <h1>שלום{firstName ? `, ${firstName}` : ''}</h1>
-        <button className="btn btn-ghost" onClick={() => signOut(auth)}>התנתקות</button>
+        {/* The usage log goes out first, while it can still be sent as this user. */}
+        <button className="btn btn-ghost" onClick={() => { flush(); signOut(auth); }}>התנתקות</button>
       </div>
 
       {isAdmin && trainees?.length > 0 && tab !== 'overview' && (
         <div className="switcher">
           <label htmlFor="trainee" className="muted">מתאמן/ת:</label>
           <select id="trainee" className="input" value={activeUid || ''}
-            onChange={e => { setActiveUid(e.target.value); setEditing(null); }}>
+            onChange={e => switchTrainee(e.target.value, 'switcher')}>
             {trainees.map(t => <option key={t.uid} value={t.uid}>{t.uid === user.uid ? `${t.name} (אני)` : t.name}</option>)}
           </select>
           {active && <ExportButton key={activeUid} uid={activeUid} trainee={active} />}
@@ -255,7 +298,7 @@ export default function App() {
           session={session}
           onChange={updateSession}
           onFinish={finishCurrentSession}
-          onDiscard={() => updateSession(null)}
+          onDiscard={discardSession}
         />
       ) : (
         <WorkoutSession
@@ -265,7 +308,7 @@ export default function App() {
           knownNames={knownExerciseNames(workouts, logs)}
           onChange={updateSession}
           onFinish={finishCurrentSession}
-          onDiscard={() => updateSession(null)}
+          onDiscard={discardSession}
         />
       ))}
 
@@ -293,7 +336,7 @@ export default function App() {
       ) : tab === 'overview' && isAdmin ? (
         <Overview
           trainees={trainees || []}
-          onOpen={uid => { setActiveUid(uid); setEditing(null); setTab('plan'); }}
+          onOpen={uid => { switchTrainee(uid, 'overview'); setTab('plan'); }}
         />
       ) : tab === 'plan' ? (
         <Planner
