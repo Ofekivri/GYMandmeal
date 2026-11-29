@@ -66,7 +66,10 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
     setLastTyped(null);
     if (normalizeName(name) === normalizeName(ex.name)) return;
     // Which exercises get swapped, and for what (a machine that's always busy?).
-    track('exercise_swap', { workoutId: session.workoutId, from: ex.name, to: name, inLibrary: !!findExercise(name) }, session.traineeUid);
+    // Names are typed text, so only library names are logged; the real names
+    // are in the saved log (workoutId + date) and the template (index).
+    const from = findExercise(ex.name)?.name, to = findExercise(name)?.name;
+    track('exercise_swap', { workoutId: session.workoutId, index: idx, from, to, inLibrary: !!to }, session.traineeUid);
     setExercise(idx, e => swapExercise(e, name, logs));
   };
 
@@ -166,7 +169,7 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
           const state = done === e.sets.length ? 'done' : done > 0 ? 'partial' : '';
           return (
             <button key={i} className={`ex-chip ${state}${i === idx ? ' current' : ''}`}
-              onClick={() => goTo(i)} aria-label={`תרגיל ${i + 1}: ${e.name}`}>{i + 1}</button>
+              onClick={() => goTo(i)} aria-label={`תרגיל ${i + 1}: ${e.name}`} data-track={`תרגיל ${i + 1}`}>{i + 1}</button>
           );
         })}
       </div>
