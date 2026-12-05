@@ -6,6 +6,7 @@ import { countOf } from './hebrew';
 import { withCode } from './errors';
 import { EffortPicker } from './ActivitySession';
 import { findExercise } from './exerciseLibrary';
+import { suggestSwaps } from './swapSuggest';
 import { track, setScreen } from './track';
 
 // Doing a workout: one exercise at a time, weight × reps per set, ✓ to mark
@@ -13,7 +14,8 @@ import { track, setScreen } from './track';
 // which App persists to localStorage. The summary shows new personal records
 // (against logs, newest first) and can date the workout to a past day.
 // An exercise can be swapped for this session only, before any of its sets
-// is done. "▶ הדגמה" shows the exercise's 3D animation inside the app; with
+// is done, with suggested replacements (same muscle, most done first; see
+// swapSuggest.js) a tap away. "▶ הדגמה" shows the exercise's 3D animation inside the app; with
 // no animation (or when it can't load), "▶ סרטון" opens YouTube instead.
 // After weight or reps are typed in a set, "↓ העתקה לסטים הבאים" copies what
 // was typed to the sets below it (copySetDown).
@@ -56,9 +58,12 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
     setLastTyped(null);
   };
 
+  const suggestions = swapName === null ? [] : suggestSwaps(ex.name, session.exercises.map(e => e.name), logs);
+
   // Saved with the spelling already in use, as in the workout editor.
-  const swap = () => {
-    const typed = swapName.trim().replace(/\s+/g, ' ');
+  // rank: the suggestion's place (1 = first), or null when typed.
+  const swap = (picked = swapName, rank = null) => {
+    const typed = picked.trim().replace(/\s+/g, ' ');
     if (!typed) return setError('כתבו את שם התרגיל החדש.');
     const name = knownNames.get(normalizeName(typed)) || typed;
     setError('');
@@ -69,7 +74,7 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
     // Names are typed text, so only library names are logged; the real names
     // are in the saved log (workoutId + date) and the template (index).
     const from = findExercise(ex.name)?.name, to = findExercise(name)?.name;
-    track('exercise_swap', { workoutId: session.workoutId, index: idx, from, to, inLibrary: !!to }, session.traineeUid);
+    track('exercise_swap', { workoutId: session.workoutId, index: idx, from, to, inLibrary: !!to, suggested: rank }, session.traineeUid);
     setExercise(idx, e => swapExercise(e, name, logs));
   };
 
@@ -191,14 +196,28 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
         <div style={{ fontSize: 20, fontWeight: 700, margin: '2px 0 4px' }}>{ex.name}</div>
         {swapName !== null && (
           <div style={{ margin: '8px 0' }}>
+            {suggestions.length > 0 && (
+              <>
+                <div className="muted swap-hint">מומלצים (אותו שריר, מה שעשיתם הכי הרבה קודם):</div>
+                <div className="swap-suggestions">
+                  {suggestions.map((s, i) => (
+                    <button key={s.name} className="btn btn-ghost btn-small swap-suggestion" onClick={() => swap(s.name, i + 1)}
+                      data-track="swap_suggestion" data-track-detail={String(i + 1)}>
+                      {s.name}{s.count > 0 && <span className="muted"> · {countOf(s.count, 'פעם אחת', 'פעמים')}</span>}
+                    </button>
+                  ))}
+                </div>
+                <div className="muted swap-hint">או כתבו שם אחר:</div>
+              </>
+            )}
             <datalist id="swap-exercise-names">
               {[...knownNames.values()].map(n => <option key={n} value={n} />)}
             </datalist>
             <input className="input" list="swap-exercise-names" value={swapName} placeholder="שם התרגיל החדש"
-              aria-label="שם התרגיל החדש" autoFocus onChange={e => setSwapName(e.target.value)}
+              aria-label="שם התרגיל החדש" autoFocus={suggestions.length === 0} onChange={e => setSwapName(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') swap(); }} />
             <div className="plan-actions">
-              <button className="btn btn-primary btn-small" onClick={swap}>החלפה</button>
+              <button className="btn btn-primary btn-small" onClick={() => swap()}>החלפה</button>
               <button className="btn btn-ghost btn-small" onClick={() => { setSwapName(null); setError(''); }}>ביטול</button>
             </div>
           </div>

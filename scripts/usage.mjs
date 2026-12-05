@@ -190,6 +190,7 @@ export function report(rows, { from, to } = {}) {
   line(`plan: added ${n('plan_add')} · moved ${n('plan_move')} (missed → today ${missedToToday}) · marked done without a workout ${n('plan_done')} · unmarked ${n('plan_undone')} · removed ${n('plan_remove')}`);
   const swaps = of('exercise_swap');
   line(`exercise swaps ${swaps.length}${swaps.length ? `: ${top(countBy(swaps, r => `${r.from || '(not in library)'} → ${r.to || '(not in library)'}`), 8)}` : ''}`);
+  if (swaps.length) line(`swaps from a suggestion ${pct(swaps.filter(r => r.suggested).length, swaps.length)} (by place: ${top(countBy(swaps.filter(r => r.suggested), r => `#${r.suggested}`), 4)})`);
   const taps = of('tap');
   const tapped = prefix => taps.filter(r => String(r.label || '').startsWith(prefix)).length;
   line(`copy to the sets below ${tapped('↓ העתקה לסטים הבאים')} · animation opened ${tapped('▶ הדגמה')} · YouTube opened ${tapped('▶ סרטון')} · `
