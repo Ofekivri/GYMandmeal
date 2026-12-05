@@ -193,6 +193,7 @@ export function report(rows, { from, to } = {}) {
   if (swaps.length) line(`swaps from a suggestion ${pct(swaps.filter(r => r.suggested).length, swaps.length)} (by place: ${top(countBy(swaps.filter(r => r.suggested), r => `#${r.suggested}`), 4)})`);
   const taps = of('tap');
   const tapped = prefix => taps.filter(r => String(r.label || '').startsWith(prefix)).length;
+  line(`heavier weight suggested ${n('weight_up_shown')} · taken ${n('weight_up')} (${pct(n('weight_up'), n('weight_up_shown'))})`);
   line(`copy to the sets below ${tapped('↓ העתקה לסטים הבאים')} · animation opened ${tapped('▶ הדגמה')} · YouTube opened ${tapped('▶ סרטון')} · `
     + `progress by exercise ${visits.get('progress') || 0} · new records ${sum(of('new_records').map(r => r.count))}`);
   const edits = of('log_edit');

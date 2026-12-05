@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { countDoneSets, durationMinutes, formatSet, sessionToLog, swapExercise, copyDownFields, copySetDown, normalizeName, videoUrl, demoUrl, DEMO_CREDIT_URL } from './session';
+import { useEffect, useRef, useState } from 'react';
+import { countDoneSets, durationMinutes, formatSet, sessionToLog, swapExercise, copyDownFields, copySetDown, weightUpOffer, raiseWeight, normalizeName, videoUrl, demoUrl, DEMO_CREDIT_URL } from './session';
 import { newRecords } from './records';
 import { shortDate, todayKey } from './dates';
 import { countOf } from './hebrew';
@@ -17,6 +17,8 @@ import { track, setScreen } from './track';
 // is done, with suggested replacements (same muscle, most done first; see
 // swapSuggest.js) a tap away. "▶ הדגמה" shows the exercise's 3D animation inside the app; with
 // no animation (or when it can't load), "▶ סרטון" opens YouTube instead.
+// When last time hit the target, "↑ להעלות ל-…" fills a heavier weight into
+// the sets (weightUpFor in session.js), only on tap.
 // After weight or reps are typed in a set, "↓ העתקה לסטים הבאים" copies what
 // was typed to the sets below it (copySetDown).
 export default function WorkoutSession({ session, logs, knownNames = new Map(), onChange, onFinish, onDiscard }) {
@@ -53,6 +55,20 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
     setSet(si, { [field]: value });
   };
   const copyFields = lastTyped?.ex === idx ? copyDownFields(ex, lastTyped.set, lastTyped.fields) : [];
+  // A heavier weight, suggested once last time hit the target. Logged once per
+  // exercise when shown, so the report can tell how often it's taken.
+  const weightUp = ex && !finishing ? weightUpOffer(ex) : null;
+  const shownWeightUp = useRef(new Set());
+  useEffect(() => {
+    if (!weightUp || shownWeightUp.current.has(idx)) return;
+    shownWeightUp.current.add(idx);
+    track('weight_up_shown', { workoutId: session.workoutId, index: idx, from: weightUp.from, to: weightUp.to }, session.traineeUid);
+  }, [weightUp, idx, session.workoutId, session.traineeUid]);
+  const applyWeightUp = () => {
+    track('weight_up', { workoutId: session.workoutId, index: idx, from: weightUp.from, to: weightUp.to }, session.traineeUid);
+    setExercise(idx, e => raiseWeight(e, weightUp.to));
+  };
+
   const copyDown = () => {
     setExercise(idx, e => copySetDown(e, lastTyped.set, copyFields));
     setLastTyped(null);
@@ -236,6 +252,14 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
             {ex.last.sets.map((s, i) => (
               <span key={i}>{i > 0 && ' · '}<bdi dir="ltr">{formatSet(s)}</bdi></span>
             ))}
+          </div>
+        )}
+        {weightUp && (
+          <div className="weight-up">
+            <div>בפעם שעברה הגעתם ליעד עם <bdi dir="ltr">{weightUp.from}</bdi> ק״ג 💪</div>
+            <button className="btn btn-block copy-down" onClick={applyWeightUp} data-track="↑ להעלות משקל">
+              ↑ להעלות ל-<bdi dir="ltr">{weightUp.to}</bdi> ק״ג
+            </button>
           </div>
         )}
 

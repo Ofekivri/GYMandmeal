@@ -122,6 +122,30 @@ export function swapExercise(ex, name, logs) {
   };
 }
 
+// "Raise the weight" (PSY-125): last time, every set used the same weight,
+// there were at least as many sets as planned, and each one reached the
+// target reps. Then suggest the next step up: +1 kg under 10 kg (small
+// dumbbells), +2.5 kg from 10 kg. Bodyweight exercises (no weight) and
+// exercises with no target reps get none. Returns { from, to } or null.
+export function weightUpFor(ex) {
+  const sets = ex?.last?.sets || [];
+  const reps = toNumber(ex?.target?.reps);
+  if (!reps || !sets.length || sets.length < (ex.target.sets || 1)) return null;
+  const from = toNumber(sets[0].weight);
+  if (!(from > 0) || sets.some(s => toNumber(s.weight) !== from || !(toNumber(s.reps) >= reps))) return null;
+  return { from, to: Math.round((from + (from < 10 ? 1 : 2.5)) * 100) / 100 };
+}
+
+// The suggestion, while it still applies to this session: nothing marked ✓
+// yet, and some set still below the new weight (gone once it's filled in).
+export const weightUpOffer = ex => {
+  const up = weightUpFor(ex);
+  return up && !ex.sets.some(s => s.done) && ex.sets.some(s => !(toNumber(s.weight) >= up.to)) ? up : null;
+};
+
+// The new weight, written into every set not yet marked ✓.
+export const raiseWeight = (ex, to) => ({ ...ex, sets: ex.sets.map(s => (s.done ? s : { ...s, weight: String(to) })) });
+
 // "Copy down" (8 reps instead of the planned 12, say): what was typed in one
 // set, written into every set below it, done or not (their ✓ stays). The sets
 // above it stay as they are (a lighter warm-up set, say). Nothing is copied
