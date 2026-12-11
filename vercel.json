@@ -5,6 +5,8 @@
     { "source": "/.well-known/oauth-authorization-server", "destination": "/api/oauth?route=asm" },
     { "source": "/.well-known/oauth-authorization-server/mcp", "destination": "/api/oauth?route=asm" },
     { "source": "/oauth/:route(register|authorize|approve|token)", "destination": "/api/oauth?route=:route" },
-    { "source": "/mcp", "destination": "/api/mcp" }
+    { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/watch", "destination": "/api/watch?route=log" },
+    { "source": "/watch/key", "destination": "/api/watch?route=key" }
   ]
 }
