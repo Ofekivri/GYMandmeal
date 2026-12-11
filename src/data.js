@@ -159,6 +159,7 @@ export function finishSession(uid, { log, planId }, editorUid) {
     workoutId: log.workoutId, kind: log.kind || 'strength', date: log.date, planned: !!planId,
     exercises: log.exercises.length, sets: log.exercises.reduce((n, e) => n + e.sets.length, 0),
     effort: log.effort ?? null, minutes, hasNote: !!log.note,
+    distance: log.distanceKm != null, pain: !!log.tracksPain,
   }, saveFinished(uid, { log, planId }, editorUid));
 }
 
@@ -220,6 +221,12 @@ export async function updateLog(uid, log, fields, editorUid) {
   // get wrong while logging.
   const changed = Object.keys(fields).filter(k => JSON.stringify(canonical(fields[k])) !== JSON.stringify(canonical(log[k])));
   await trackWrite('log_edit', uid, { logId: log.id, date: log.date, changed }, batch.commit());
+}
+
+// Next-day swelling (0–3) on a workout with pain tracking (PSY-126).
+export function setSwelling(uid, log, swelling) {
+  return trackWrite('swelling_set', uid, { logId: log.id, date: log.date, swelling },
+    updateDoc(doc(db, 'trainees', uid, 'logs', log.id), { swelling, swellingAt: Date.now() }));
 }
 
 // A value to compare by: Firestore returns map keys sorted, and an empty

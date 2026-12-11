@@ -10,7 +10,8 @@
 //     { "name": "אימון A · רגליים", "exercises": [{ "name": "סקוואט", "sets": 3, "reps": 10, "weight": 30, "note": "", "demo": "qXTaZnJ", "video": "https://youtu.be/…" }] },
 //     // Names from src/exerciseLibrary.js get their demo automatically. Otherwise set
 //     // demo (ExerciseDB id, find with scripts/demo.mjs) or video (checked YouTube link).
-//     { "name": "פילאטיס מכשירים", "kind": "activity", "durationMin": 50, "note": "רפורמר" }
+//     { "name": "פילאטיס מכשירים", "kind": "activity", "durationMin": 50, "note": "רפורמר" },
+//     { "name": "ריצה קלה", "kind": "activity", "durationMin": 30, "tracksDistance": true, "tracksPain": true }  // distance (km) and pain on the summary
 //   ],
 //   "plan":  [{ "date": "2026-09-28", "workout": "אימון A · רגליים" }],   // skipped if already on that day
 //   "meals": [{ "date": "2026-09-28", "slot": "breakfast", "text": "2 ביצים, טוסט" }],  // skipped if duplicate
@@ -19,7 +20,8 @@
 //     "workouts": [{ "id": "…", "name": "אימון A", "exercises": [...], "note": "", "durationMin": 45 }],  // a rename also renames its upcoming plan items
 //     "plan":  [{ "id": "…", "date": "2026-09-30", "workout": "אימון B" }],  // move or swap; not for done items
 //     "meals": [{ "id": "…", "date": "…", "slot": "lunch", "text": "…" }],
-//     "logs":  [{ "id": "…", "note": "…", "effort": 7, "durationMin": 50, "exercises": [{ "name": "סקוואט", "sets": [{ "weight": 30, "reps": 10 }] }] }]
+//     "logs":  [{ "id": "…", "note": "…", "effort": 7, "durationMin": 50, "exercises": [{ "name": "סקוואט", "sets": [{ "weight": 30, "reps": 10 }] }],
+//                "distanceKm": 5.2, "painDuring": 3, "painAfter": 2, "swelling": 1 }]   // pain 0–10, swelling 0–3 (logs with pain tracking)
 //   },
 //   "delete": {                                // by [id]
 //     "workouts": ["…"],                       // also removes its not-done plan items from today on
@@ -32,6 +34,7 @@ import { listDocs, getDoc, createDoc, updateDoc, listByDate, commit, openTrainee
 import { todayKey } from '../src/dates.js';
 import { cleanVideoLink, isDemoId } from '../src/session.js';
 import { findExercise } from '../src/exerciseLibrary.js';
+import { isPainLevel, isSwellingLevel } from '../src/painRun.js';
 
 const SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
@@ -96,6 +99,9 @@ for (const u of upd.plan || []) if ('date' in u && !isDate(u.date)) problems.pus
 for (const u of upd.meals || []) checkMeal(u, `update meal ${u.id}`);
 for (const u of upd.logs || []) {
   if ('effort' in u && !(Number.isInteger(u.effort) && u.effort >= 1 && u.effort <= 10)) problems.push(`update log ${u.id}: effort must be 1–10`);
+  for (const k of ['painDuring', 'painAfter']) if (k in u && u[k] !== null && !isPainLevel(u[k])) problems.push(`update log ${u.id}: ${k} must be 0–10`);
+  if ('swelling' in u && u.swelling !== null && !isSwellingLevel(u.swelling)) problems.push(`update log ${u.id}: swelling must be 0–3`);
+  if ('distanceKm' in u && u.distanceKm !== null && !(u.distanceKm > 0)) problems.push(`update log ${u.id}: distanceKm must be above 0`);
   for (const ex of u.exercises || []) if (!ex.name?.trim()) problems.push(`update log ${u.id}: exercise without a name`);
 }
 if (problems.length) fail('Spec problems:\n  - ' + problems.join('\n  - '));
@@ -147,6 +153,8 @@ for (const w of spec.workouts || []) {
     kind: activity ? 'activity' : 'strength',
     durationMin: activity ? (w.durationMin ?? null) : null,
     note: activity ? (w.note || '') : '',
+    tracksDistance: activity && !!w.tracksDistance,
+    tracksPain: !!w.tracksPain,
     exercises: activity ? [] : w.exercises.map(cleanExercise),
     updatedAt: now,
     updatedBy: s.uid,
@@ -214,7 +222,7 @@ const upcoming = (upd.workouts || []).some(u => 'name' in u) || (del.workouts ||
 
 for (const u of upd.workouts || []) {
   const w = byId.get(u.id);
-  const data = pick(u, ['name', 'kind', 'durationMin', 'note']);
+  const data = pick(u, ['name', 'kind', 'durationMin', 'note', 'tracksDistance', 'tracksPain']);
   if ('name' in data) data.name = data.name.trim();
   if ('kind' in data) data.kind = data.kind === 'activity' ? 'activity' : 'strength';
   if ('exercises' in u) data.exercises = u.exercises.map(cleanExercise);
@@ -246,7 +254,9 @@ upd.meals?.forEach((u, i) => {
 });
 upd.logs?.forEach((u, i) => {
   const l = updLogs[i].doc;
-  const data = pick(u, ['note', 'effort', 'durationMin']);
+  const data = pick(u, ['note', 'effort', 'durationMin', 'distanceKm', 'painDuring', 'painAfter', 'swelling']);
+  if ('painDuring' in data || 'painAfter' in data || 'swelling' in data) data.tracksPain = true;
+  if ('swelling' in data) data.swellingAt = now;
   if ('exercises' in u) data.exercises = u.exercises.map(cleanLogExercise);
   writes.push({ update: `${root}/logs/${u.id}`, data });
   console.log(`  ~ log ${l.date} ${l.workoutName}: ${changes(data)}`);

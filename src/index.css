@@ -138,6 +138,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .bar-fill.full { background: #2e7d32; }
 .overview-missed { font-size: 13px; color: var(--danger); background: var(--danger-bg); border-radius: 8px; padding: 4px 8px; }
 
+.pain-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.check-line { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+.check-line input { margin-top: 3px; width: 18px; height: 18px; flex-shrink: 0; }
 .effort-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .effort { height: 42px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); font-weight: 600; font-size: 16px; cursor: pointer; }
 .effort.on.effort-easy { background: #2e7d32; border-color: #2e7d32; color: #fff; }

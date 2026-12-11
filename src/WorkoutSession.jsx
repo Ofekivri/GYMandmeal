@@ -7,6 +7,7 @@ import { withCode } from './errors';
 import { EffortPicker } from './ActivitySession';
 import { findExercise } from './exerciseLibrary';
 import { suggestSwaps } from './swapSuggest';
+import { PainQuestions } from './PainFields';
 import { track, setScreen } from './track';
 
 // Doing a workout: one exercise at a time, weight × reps per set, ✓ to mark
@@ -155,6 +156,11 @@ export default function WorkoutSession({ session, logs, knownNames = new Map(), 
             <div style={{ fontWeight: 600, marginBottom: 8 }}>מד מאמץ: כמה קשה היה האימון?</div>
             <EffortPicker value={session.effort} onChange={effort => { setError(''); onChange({ ...session, effort }); }} />
           </div>
+          {session.tracksPain && (
+            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <PainQuestions session={session} onChange={fields => onChange({ ...session, ...fields })} />
+            </div>
+          )}
           <div className="field" style={{ marginTop: 12 }}>
             <label htmlFor="session-note">הערה לאימון (לא חובה)</label>
             <textarea id="session-note" className="input" rows={2} value={session.note}

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { EFFORT_LABELS } from './session';
 import { todayKey } from './dates';
 import { withCode } from './errors';
+import { DistanceField, PainQuestions } from './PainFields';
 
 // Effort 1–10 as a grid of buttons, with the chosen level's words below.
 // Also used when editing a finished activity in History.
@@ -23,7 +24,8 @@ export function EffortPicker({ value, onChange }) {
 }
 
 // Finishing an activity workout (Pilates, a class, a run): no sets — just
-// effort 1–10, duration and a note. Changes go through onChange so App keeps
+// effort 1–10, duration and a note, plus distance for a run and pain when
+// the workout asks for them (PainFields.jsx). Changes go through onChange so App keeps
 // the draft in localStorage like a strength session.
 export default function ActivitySession({ session, onChange, onFinish, onDiscard }) {
   const [confirmExit, setConfirmExit] = useState(false);
@@ -67,6 +69,12 @@ export default function ActivitySession({ session, onChange, onFinish, onDiscard
           <input id="activity-minutes" className="input" inputMode="numeric" value={session.durationMin} placeholder="50"
             onChange={e => set({ durationMin: e.target.value })} />
         </div>
+
+        {session.tracksDistance && (
+          <DistanceField id="activity-distance" value={session.distanceKm} minutes={session.durationMin}
+            onChange={distanceKm => set({ distanceKm })} />
+        )}
+        <PainQuestions session={session} onChange={set} />
 
         <div className="field">
           <label htmlFor="activity-session-note">הערה (לא חובה)</label>

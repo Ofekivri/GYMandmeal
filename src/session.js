@@ -3,6 +3,7 @@
 // so a reload or a locked phone doesn't lose the sets already entered.
 import { todayKey } from './dates.js';
 import { EXERCISES, findExercise } from './exerciseLibrary.js';
+import { painRunSession, painRunLog } from './painRun.js';
 
 const STORAGE_PREFIX = 'gym_session_v1_';
 
@@ -68,6 +69,7 @@ export function buildSession({ traineeUid, workout, planItem, logs }) {
       effort: null,
       durationMin: str(workout.durationMin),
       note: '',
+      ...painRunSession(workout),
     };
   }
   return {
@@ -79,6 +81,7 @@ export function buildSession({ traineeUid, workout, planItem, logs }) {
     startedAt: Date.now(),
     current: 0,
     note: '',
+    ...painRunSession(workout),
     exercises: (workout.exercises || []).map(ex => {
       const last = lastSetsFor(logs, ex.name);
       const lib = findExercise(ex.name); // library demo when the exercise has none of its own
@@ -193,6 +196,7 @@ export function sessionToLog(session) {
       effort: session.effort,
       durationMin: toNumber(session.durationMin),
       exercises: [],
+      ...painRunLog(session),
     };
   }
   return {
@@ -209,6 +213,7 @@ export function sessionToLog(session) {
         sets: ex.sets.filter(s => s.done).map(s => ({ weight: toNumber(s.weight), reps: toNumber(s.reps) })),
       }))
       .filter(ex => ex.sets.length > 0),
+    ...painRunLog(session),
   };
 }
 

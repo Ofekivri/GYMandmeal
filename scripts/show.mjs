@@ -7,6 +7,7 @@
 import { session, listDocs, listByDate, openTrainee } from './lib.mjs';
 import { todayKey, weekStart, addDays, fromKey, DAY_LETTERS } from '../src/dates.js';
 import { findExercise } from '../src/exerciseLibrary.js';
+import { distanceLabel, painLabel } from '../src/painRun.js';
 
 const args = process.argv.slice(2);
 const json = args.includes('--json');
@@ -54,10 +55,10 @@ console.log(`${trainee.name} <${trainee.email}> · ${from} → ${to} · today ${
 console.log(`Workouts (${workouts.length}):`);
 for (const w of workouts.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))) {
   if (w.kind === 'activity') {
-    console.log(`  [${w.id}] ${w.name} · activity${w.durationMin ? ` · ${w.durationMin} min` : ''}${w.note ? ` · ${w.note}` : ''}`);
+    console.log(`  [${w.id}] ${w.name} · activity${w.durationMin ? ` · ${w.durationMin} min` : ''}${w.tracksDistance ? ' · distance' : ''}${w.tracksPain ? ' · pain' : ''}${w.note ? ` · ${w.note}` : ''}`);
     continue;
   }
-  console.log(`  [${w.id}] ${w.name} · ${(w.exercises || []).length} exercises`);
+  console.log(`  [${w.id}] ${w.name} · ${(w.exercises || []).length} exercises${w.tracksPain ? ' · pain' : ''}`);
   for (const ex of w.exercises || []) {
     console.log(`      ${ex.name} ${num(ex.sets)}×${num(ex.reps)}${ex.weight ? ` @${ex.weight}` : ''}${ex.note ? ` (${ex.note})` : ''}${ex.demo ? ` 🎞 ${ex.demo}` : findExercise(ex.name)?.demo ? ' 🎞 (library)' : ''}${ex.video ? ` ▶ ${ex.video}` : ''}`);
   }
@@ -75,6 +76,8 @@ for (const l of logs.sort((a, b) => a.date.localeCompare(b.date) || a.finishedAt
   const extras = [
     l.effort ? `effort ${l.effort}/10` : '',
     mins ? `${mins} min` : '',
+    distanceLabel(l),
+    painLabel(l),
     l.unplanned ? 'unplanned' : '',
     l.note ? `"${l.note}"` : '',
   ].filter(Boolean).join(' · ');

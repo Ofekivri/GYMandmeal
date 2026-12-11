@@ -33,7 +33,8 @@ It uses the same Firebase project as ACL-Tracker. Security rules live in that re
 - `src/swapSuggest.js`: suggested replacements for "החלפת תרגיל" (`suggestSwaps`)
 - `src/session.js`: pure logic for a workout in progress (build from a template and last time's sets, copy a set down, convert to a log, localStorage draft)
 - `src/WorkoutSession.jsx`: doing a strength workout, one exercise at a time. The summary shows new personal records and has a date field (log a past day). "החלפת תרגיל" swaps an exercise for this session only (`swapExercise`), with up to 4 suggested replacements a tap away. After typing in a set, "↓ העתקה לסטים הבאים" copies what was typed to the sets below it (`copySetDown`). When last time hit the target, "↑ להעלות ל-…" fills a heavier weight (`weightUpFor`)
-- `src/ActivitySession.jsx`: finishing an activity workout (Pilates, a class, a run): effort 1–10, minutes, a note and the date, with no sets
+- `src/ActivitySession.jsx`: finishing an activity workout (Pilates, a class, a run): effort 1–10, minutes, a note and the date, with no sets, plus distance and pain when the workout asks for them
+- `src/painRun.js` + `src/PainFields.jsx` + `src/SwellingPrompt.jsx`: runs and pain tracking (PSY-126): pace, labels, the pain/swelling pickers, and the planner's next-day swelling question
 - `src/History.jsx`: finished workouts with every set (records marked 🏆), plus a "by exercise" view (`Progress.jsx`: a small SVG chart and a list). Editing a log is `LogEditor.jsx`; the admin's note on a trainee's log is `CoachNote.jsx`. Deleting a log undoes its plan item
 - `src/records.js`: personal records and per-exercise progress, computed on the device from the loaded logs
 - `src/hebrew.js`: count wording ("תרגיל אחד", not "1 תרגילים")
@@ -45,11 +46,12 @@ It uses the same Firebase project as ACL-Tracker. Security rules live in that re
 ## Data model (`trainees/{uid}`, owner or admin only)
 ```
 trainees/{uid}                 { name, email, lastSeenAt, afterWorkoutMessage, afterWorkoutMessageFrom, afterWorkoutMessageShownAt }
-trainees/{uid}/workouts/{id}   { name, kind: strength|activity, durationMin, note, exercises: [{ name, sets, reps, weight, note, demo, video }], createdAt, updatedAt, updatedBy }
+trainees/{uid}/workouts/{id}   { name, kind: strength|activity, durationMin, note, tracksDistance, tracksPain, exercises: [{ name, sets, reps, weight, note, demo, video }], createdAt, updatedAt, updatedBy }
 trainees/{uid}/plan/{id}       { date: "YYYY-MM-DD", workoutId, workoutName, doneAt, logId, createdAt, createdBy }
 trainees/{uid}/meals/{id}      { date, slot: breakfast|lunch|dinner|snack, text, eatenAt, actual, photoId, createdAt, createdBy }
 trainees/{uid}/mealPhotos/{id} { mealId, date, image (JPEG data URL), width, height, createdAt, createdBy }
 trainees/{uid}/logs/{id}       { kind, workoutId, workoutName, date, startedAt, finishedAt, note, planId, unplanned, loggedBy, effort, durationMin, exercises: [{ name, sets: [{ weight, reps }] }],
+                                 tracksDistance, distanceKm, tracksPain, painDuring, painAfter, swelling, swellingAt,
                                  coachNote, coachNoteAt, coachName, coachNoteSeenAt, editedAt, editedBy }
 trainees/{uid}/events/{sessionId} { startedAt, device, build, ua, standalone, viewport, events: [{ seq, at, event, screen, ...props }] }
 ```
@@ -77,6 +79,7 @@ Usage events live under the user who acted; an admin's action on a trainee's dat
 - A personal record means a heavier weight than ever before, or the same top weight for more reps (no weight: more reps). The first time an exercise is logged sets no record.
 - Coach notes are one-way: only the admin writes them, on someone else's log. Trainees don't reply in the app.
 - Workouts have a `kind`. `strength` (the default; a missing kind means strength) logs sets. `activity` (e.g. Pilates machines) has no exercises and logs `effort` (RPE 1–10) plus `durationMin`. Every new workout, strength or activity, asks for `effort` (1–10, required) on its summary screen; strength logs from before that have none, and the log editor lets it be added.
+- Runs and pain (Ofek, 2026-12-11, PSY-126): a workout template can ask for distance (`tracksDistance`, activity workouts only: "עם מרחק") and for pain (`tracksPain`, any workout: "מעקב כאב"). The summary then asks for distance in km, and for pain during and after (0–10, optional; tap again to clear). Pace is computed from minutes ÷ km and never stored. The log copies the flags, so a later change to the template doesn't change old logs. Next-day swelling (0–3: אין / קלה / בינונית / חזקה) is asked on the planner, to the trainee themself only, for logs from the last 2 days with pain tracked and no answer yet (`swelling_set`). History shows the fields and the log editor edits them. No rules change was needed: `trainees/{uid}/**` has no field validation.
 - Nutrition is a meal plan per day with check-off, not a calorie counter. Meals are free text, and both the trainee and the admin can edit them. The planner's day view shows workouts and meals together.
 - Meal photos (Ofek, 2026-09-28): one photo per meal, added by the trainee or the admin, and it can stand in for the text. A photo on a meal for today or earlier marks it eaten (people photograph what they eat); a future meal's photo marks nothing. Removing a photo leaves the eaten mark as it is.
   - Stored in Firestore as a ~100 KB data URL, not in Firebase Storage, which needs the paid Blaze plan. The rules already cover everything under `trainees/{uid}`, so no rules change was needed. Photos count toward Firestore's free 1 GiB of storage, which is shared with ACL-Tracker and holds thousands of them. If it ever fills up, move photos to Storage (with Ofek's OK on the cost) or clear old ones.

@@ -38,6 +38,8 @@ export default function WorkoutEditor({ uid, editorUid, workout, knownNames, onD
   const [kind, setKind] = useState(workout?.kind === 'activity' ? 'activity' : 'strength');
   const [durationMin, setDurationMin] = useState(workout?.durationMin != null ? String(workout.durationMin) : '');
   const [activityNote, setActivityNote] = useState(workout?.note || '');
+  const [tracksDistance, setTracksDistance] = useState(!!workout?.tracksDistance);
+  const [tracksPain, setTracksPain] = useState(!!workout?.tracksPain);
   const [rows, setRows] = useState(() =>
     workout?.exercises?.length ? workout.exercises.map(newRow) : [newRow()],
   );
@@ -75,6 +77,8 @@ export default function WorkoutEditor({ uid, editorUid, workout, knownNames, onD
         kind,
         durationMin: kind === 'activity' ? toNumber(durationMin) : null,
         note: kind === 'activity' ? activityNote.trim() : '',
+        tracksDistance: kind === 'activity' && tracksDistance,
+        tracksPain,
         exercises: kind === 'activity' ? [] : filled.map(r => ({
           name: knownNames.get(normalizeName(r.name)) || r.name.trim().replace(/\s+/g, ' '),
           sets: toNumber(r.sets),
@@ -142,6 +146,10 @@ export default function WorkoutEditor({ uid, editorUid, workout, knownNames, onD
             <input id="activity-note" className="input" value={activityNote} placeholder="רפורמר, סטודיו ליד הבית"
               onChange={e => setActivityNote(e.target.value)} />
           </div>
+          <label className="check-line">
+            <input type="checkbox" checked={tracksDistance} onChange={e => setTracksDistance(e.target.checked)} />
+            עם מרחק (ריצה, הליכה): רושמים ק״מ, והקצב מחושב
+          </label>
         </div>
       ) : (<>
       <datalist id="exercise-names">
@@ -191,6 +199,11 @@ export default function WorkoutEditor({ uid, editorUid, workout, knownNames, onD
         <button className="btn btn-block btn-dashed" onClick={() => setRows(rs => [...rs, newRow()])}>+ הוספת תרגיל</button>
       </div>
       </>)}
+
+      <label className="check-line" style={{ marginTop: 16 }}>
+        <input type="checkbox" checked={tracksPain} onChange={e => setTracksPain(e.target.checked)} />
+        מעקב כאב: בסוף האימון שואלים על כאב, ולמחרת על נפיחות
+      </label>
 
       {error && <div className="error" style={{ marginTop: 12 }}>{error}</div>}
 

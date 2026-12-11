@@ -5,6 +5,7 @@ import {
   fetchIsAdmin, ensureTrainee, listenTrainee, listenTrainees, listenWorkouts, listenLogs, finishSession,
   markAfterWorkoutMessageShown,
 } from './data';
+import SwellingPrompt from './SwellingPrompt';
 import { buildSession, sessionToLog, loadSession, storeSession, knownExerciseNames, hasNewCoachNote, countDoneSets } from './session';
 import { newRecords } from './records';
 import { todayKey, dayLabel } from './dates';
@@ -338,7 +339,8 @@ export default function App() {
           trainees={trainees || []}
           onOpen={uid => { switchTrainee(uid, 'overview'); setTab('plan'); }}
         />
-      ) : tab === 'plan' ? (
+      ) : tab === 'plan' ? (<>
+        {ownAccount && <SwellingPrompt uid={activeUid} logs={logs} today={todayKey()} />}
         <Planner
           key={activeUid}
           uid={activeUid}
@@ -348,7 +350,7 @@ export default function App() {
           onStart={startSession}
           onMarkedDone={() => showAfterWorkoutMessage(activeUid)}
         />
-      ) : tab === 'workouts' ? (
+      </>) : tab === 'workouts' ? (
         <WorkoutList
           workouts={workouts}
           error={workoutsError}

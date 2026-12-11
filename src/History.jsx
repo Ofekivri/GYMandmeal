@@ -9,6 +9,7 @@ import { setScreen } from './track';
 import LogEditor from './LogEditor';
 import Progress from './Progress';
 import { CoachNoteView, CoachNoteForm } from './CoachNote';
+import { distanceLabel, painLabel } from './painRun';
 
 // Finished workouts, newest first. Tap to see every set (personal records
 // marked 🏆), edit it, or delete it. The admin can leave a note on a
@@ -91,7 +92,7 @@ export default function History({ uid, editorUid, logs, error, isOwner, canCoach
                     {log.coachNote && !newNote && <span title="יש הערה" aria-label="יש הערה"> 💬</span>}
                   </div>
                   <div className="muted">
-                    {dayLabel(log.date)} · {activity ? `מאמץ ${log.effort}/10` : `${setsCount(sets)}${log.effort ? ` · מאמץ ${log.effort}/10` : ''}`}{minutes != null && minutes < 300 ? ` · ${minutes} דק׳` : ''}
+                    {dayLabel(log.date)} · {activity ? `מאמץ ${log.effort}/10` : `${setsCount(sets)}${log.effort ? ` · מאמץ ${log.effort}/10` : ''}`}{minutes != null && minutes < 300 ? ` · ${minutes} דק׳` : ''}{log.distanceKm != null ? ` · ${log.distanceKm} ק״מ` : ''}
                   </div>
                 </div>
                 {newNote && <span className="badge new">הערה חדשה</span>}
@@ -103,6 +104,8 @@ export default function History({ uid, editorUid, logs, error, isOwner, canCoach
               {open && mode !== 'edit' && (
                 <div style={{ marginTop: 10 }}>
                   {log.effort && <div className="history-ex">מד מאמץ: {log.effort}/10 · {EFFORT_LABELS[log.effort]}</div>}
+                  {distanceLabel(log) && <div className="history-ex">מרחק: {distanceLabel(log)}</div>}
+                  {painLabel(log) && <div className="history-ex">{painLabel(log)}</div>}
                   {(log.exercises || []).map((e, i) => (
                     <div key={i} className="history-ex">
                       <div style={{ fontWeight: 500 }}>{e.name}</div>

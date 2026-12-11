@@ -4,6 +4,7 @@ import { isActivity, normalizeName, toNumber } from './session';
 import { todayKey } from './dates';
 import { EffortPicker } from './ActivitySession';
 import { withCode } from './errors';
+import { DistanceField, PainPicker, SwellingPicker } from './PainFields';
 
 const str = v => (v == null ? '' : String(v));
 let nextKey = 0;
@@ -19,6 +20,11 @@ export default function LogEditor({ uid, editorUid, log, knownNames, onDone }) {
   const [note, setNote] = useState(log.note || '');
   const [effort, setEffort] = useState(log.effort || null);
   const [durationMin, setDurationMin] = useState(str(log.durationMin));
+  const hasDistance = !!log.tracksDistance || log.distanceKm != null;
+  const [distanceKm, setDistanceKm] = useState(str(log.distanceKm));
+  const [painDuring, setPainDuring] = useState(log.painDuring ?? null);
+  const [painAfter, setPainAfter] = useState(log.painAfter ?? null);
+  const [swelling, setSwelling] = useState(log.swelling ?? null);
   const [exercises, setExercises] = useState(() => (log.exercises || []).map(ex => ({
     key: nextKey++,
     name: ex.name,
@@ -40,6 +46,8 @@ export default function LogEditor({ uid, editorUid, log, knownNames, onDone }) {
     if (!date) return setError('בחרו תאריך.');
     if (date > today) return setError('אי אפשר לרשום אימון בתאריך עתידי.');
     const fields = { date, note: note.trim() };
+    if (hasDistance) fields.distanceKm = toNumber(distanceKm);
+    if (log.tracksPain) Object.assign(fields, { painDuring, painAfter, swelling });
     if (activity) {
       if (!effort) return setError('בחרו מד מאמץ.');
       Object.assign(fields, { effort, durationMin: toNumber(durationMin) });
@@ -89,6 +97,9 @@ export default function LogEditor({ uid, editorUid, log, knownNames, onDone }) {
             <input id={`log-minutes-${log.id}`} className="input" inputMode="numeric" value={durationMin}
               onChange={e => setDurationMin(e.target.value)} />
           </div>
+          {hasDistance && (
+            <DistanceField id={`log-distance-${log.id}`} value={distanceKm} minutes={durationMin} onChange={setDistanceKm} />
+          )}
         </>
       ) : (
         <div>
@@ -128,6 +139,17 @@ export default function LogEditor({ uid, editorUid, log, knownNames, onDone }) {
           ))}
           <button type="button" className="btn btn-block btn-dashed" style={{ marginTop: 6 }} onClick={addExercise}>+ הוספת תרגיל</button>
         </div>
+      )}
+
+      {log.tracksPain && (
+        <>
+          <PainPicker label="כאב תוך כדי האימון" value={painDuring} onChange={setPainDuring} />
+          <PainPicker label="כאב אחרי האימון" value={painAfter} onChange={setPainAfter} />
+          <div>
+            <div style={{ fontWeight: 600, marginBottom: 8 }}>נפיחות למחרת</div>
+            <SwellingPicker value={swelling} onChange={setSwelling} label="נפיחות למחרת" />
+          </div>
+        </>
       )}
 
       <div className="field">
