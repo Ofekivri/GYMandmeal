@@ -56,29 +56,9 @@ export async function session() {
   return { idToken: data.id_token, uid: data.user_id, email: creds.email, projectId };
 }
 
-// ─── Firestore REST value encoding ─────────────────────────────────────────
-export function toValue(v) {
-  if (v === null || v === undefined) return { nullValue: null };
-  if (typeof v === 'boolean') return { booleanValue: v };
-  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
-  if (typeof v === 'string') return { stringValue: v };
-  if (Array.isArray(v)) return { arrayValue: v.length ? { values: v.map(toValue) } : {} };
-  if (typeof v === 'object') return { mapValue: { fields: toFields(v) } };
-  throw new Error(`Unsupported value: ${v}`);
-}
-export const toFields = obj => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, toValue(v)]));
-
-export function fromValue(v) {
-  if ('nullValue' in v) return null;
-  if ('booleanValue' in v) return v.booleanValue;
-  if ('integerValue' in v) return Number(v.integerValue);
-  if ('doubleValue' in v) return v.doubleValue;
-  if ('stringValue' in v) return v.stringValue;
-  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromValue);
-  if ('mapValue' in v) return fromFields(v.mapValue.fields || {});
-  return undefined;
-}
-export const fromFields = fields => Object.fromEntries(Object.entries(fields || {}).map(([k, v]) => [k, fromValue(v)]));
+// ─── Firestore REST value encoding (shared with the MCP connector) ─────────
+import { toValue, toFields, fromValue, fromFields } from '../api/_lib/firestore.js';
+export { toValue, toFields, fromValue, fromFields };
 
 // ─── Firestore REST calls ──────────────────────────────────────────────────
 const base = s => `https://firestore.googleapis.com/v1/projects/${s.projectId}/databases/(default)/documents`;

@@ -4,7 +4,7 @@
 //   copy when offline, or when the network hasn't answered in NETWORK_WAIT_MS
 //   (a weak signal), and the late network copy is cached for next time
 // - /assets/*: Vite hashes these filenames, so a cached copy is never stale
-// Everything else (Firebase) passes straight through.
+// Everything else (Firebase, the Claude connector) passes straight through.
 const CACHE = 'gym-shell-v1';
 const SHELL = '/index.html';
 const NETWORK_WAIT_MS = 3000;
@@ -53,6 +53,10 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // The Claude connector's sign-in and API (PSY-127) are never cached, and
+  // must never replace the app's cached page.
+  if (/^\/(oauth|api|mcp|\.well-known)/.test(url.pathname)) return;
 
   if (request.mode === 'navigate') {
     const network = fetch(request);
