@@ -36,7 +36,7 @@ async function handle(request) {
   }
 
   const server = new McpServer({ name: 'gymandmeal', title: 'GYMandmeal', version: '1.0.0' }, {
-    instructions: 'The user\'s own workouts and training plan in the GYMandmeal app (Hebrew). Dates are YYYY-MM-DD, Israel time, weeks start on Sunday. Use get_training first to see the workout library and the plan; log_workout and add_to_plan take a workout name from the library.',
+    instructions: 'The user\'s own workouts and training plan in the GYMandmeal app (Hebrew). Dates are YYYY-MM-DD, Israel time, weeks start on Sunday. Use get_training first to see the workout library and the plan; log_workout and add_to_plan take a workout name from the library. The admin can also work on another trainee: list_trainees, then pass trainee to the other tools.',
   });
   registerTools(server, s);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

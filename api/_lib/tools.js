@@ -1,7 +1,8 @@
 // The connector's tools (PSY-127): Claude reads and writes the signed-in
-// user's own training data, and nothing else. Every path is built from the
-// token's uid, so the admin role (which the rules honor for every trainee)
-// never reaches anyone else's data through here.
+// user's own training data. The admin (config/settings.adminEmail, the same
+// source as the rules' isAdmin()) may also pass `trainee` to work on another
+// trainee's data, as in the app's trainee switcher. Everyone else is limited
+// to their own uid in the code, and the rules check every call anyway.
 // Writes follow the app's own logic (data.js): finishing a workout writes the
 // log and its plan item in one commit; plan items carry workoutName.
 import { z } from 'zod';
@@ -46,21 +47,64 @@ async function findWorkout(s, root, name) {
   return w;
 }
 
+// The email in the user's Firebase ID token. Not verified here: Firestore
+// verifies the token on every call, and the rules decide what it may reach.
+const tokenEmail = s => {
+  try {
+    return JSON.parse(Buffer.from(s.idToken.split('.')[1], 'base64url').toString()).email || '';
+  } catch {
+    return '';
+  }
+};
+
+async function isAdmin(s) {
+  if (s.admin === undefined) {
+    const settings = await getDoc(s, 'config/settings');
+    const email = tokenEmail(s);
+    s.admin = !!(email && settings?.adminEmail === email);
+  }
+  return s.admin;
+}
+
+// Whose data a call works on: the user's own, or (admin only) the trainee
+// named by `trainee` (name, email or id, loose match).
+async function targetOf(s, trainee) {
+  const q = norm(trainee);
+  if (!q || q === 'me') return { uid: s.uid, root: `trainees/${s.uid}` };
+  if (!(await isAdmin(s))) throw new UserError('Only the admin can work on another trainee\'s data. Leave out trainee.');
+  const all = await listDocs(s, 'trainees');
+  const exact = all.filter(t => t.id === trainee || norm(t.email) === q || norm(t.name) === q);
+  const hits = exact.length ? exact : all.filter(t => norm(t.name).includes(q));
+  if (hits.length !== 1) {
+    const names = all.map(t => t.name || t.email || t.id).join(', ');
+    throw new UserError(hits.length ? `"${trainee}" matches several trainees: ${hits.map(t => t.name || t.email).join(', ')}. Be more specific.` : `No trainee "${trainee}". Trainees: ${names}.`);
+  }
+  return { uid: hits[0].id, root: `trainees/${hits[0].id}`, name: hits[0].name || hits[0].email };
+}
+
 // ─── The tools ─────────────────────────────────────────────────────────────
 
-export async function getTraining(s, { from, to } = {}) {
+export async function listTrainees(s) {
+  if (!(await isAdmin(s))) throw new UserError('Only the admin can list trainees.');
+  const all = await listDocs(s, 'trainees');
+  return all.map(t => ({ id: t.id, name: t.name || '', email: t.email || '', me: t.id === s.uid }))
+    .sort((a, b) => b.me - a.me || a.name.localeCompare(b.name, 'he'));
+}
+
+export async function getTraining(s, { from, to, trainee } = {}) {
   const today = todayIL();
   const start = from || weekStartOf(today);
   const end = to || addDays(start, 6);
   if (!isDate(start) || !isDate(end) || end < start) throw new UserError('from/to must be YYYY-MM-DD, with from ≤ to.');
   if (addDays(start, MAX_RANGE_DAYS) < end) throw new UserError(`At most ${MAX_RANGE_DAYS} days at a time.`);
-  const root = `trainees/${s.uid}`;
+  const { root, name } = await targetOf(s, trainee);
   const [workouts, plan, logs] = await Promise.all([
     listDocs(s, `${root}/workouts`),
     listByDate(s, root, 'plan', start, end),
     listByDate(s, root, 'logs', start, end),
   ]);
   return {
+    ...(name ? { trainee: name } : {}),
     today, from: start, to: end, weekStartsOn: 'Sunday',
     workouts: workouts.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).map(workoutView),
     plan: plan.sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0)).map(p => ({
@@ -76,7 +120,7 @@ export async function logWorkout(s, a) {
   const date = a.date || today;
   if (!isDate(date)) throw new UserError('date must be YYYY-MM-DD.');
   if (date > today) throw new UserError(`Can't log a workout in the future (today is ${today}).`);
-  const root = `trainees/${s.uid}`;
+  const { root, name } = await targetOf(s, a.trainee);
   const w = await findWorkout(s, root, a.workout);
   const activity = w.kind === 'activity';
   const now = Date.now();
@@ -116,14 +160,14 @@ export async function logWorkout(s, a) {
       ? { update: `${root}/plan/${planId}`, data: { doneAt: now, logId } }
       : { create: `${root}/plan/${planId}`, data: { date, workoutId: w.id, workoutName: w.name, doneAt: now, logId, createdAt: now, createdBy: s.uid, source: 'claude' } },
   ]);
-  return { saved: true, logId, date, workout: w.name, planned: !!planned, ...(log.tracksPain ? { note: 'Next-day swelling can be set tomorrow with set_swelling.' } : {}) };
+  return { saved: true, ...(name ? { trainee: name } : {}), logId, date, workout: w.name, planned: !!planned, ...(log.tracksPain ? { note: 'Next-day swelling can be set tomorrow with set_swelling.' } : {}) };
 }
 
-export async function addToPlan(s, { workout, date }) {
+export async function addToPlan(s, { workout, date, trainee }) {
   if (!isDate(date)) throw new UserError('date must be YYYY-MM-DD.');
   const today = todayIL();
   if (date < addDays(today, -30) || date > addDays(today, 365)) throw new UserError('date must be within the last 30 days or the next year.');
-  const root = `trainees/${s.uid}`;
+  const { root, name } = await targetOf(s, trainee);
   const w = await findWorkout(s, root, workout);
   const sameDay = await listByDate(s, root, 'plan', date, date);
   const existing = sameDay.find(p => p.workoutId === w.id);
@@ -131,11 +175,11 @@ export async function addToPlan(s, { workout, date }) {
   const id = newDocId();
   const now = Date.now();
   await commit(s, [{ create: `${root}/plan/${id}`, data: { date, workoutId: w.id, workoutName: w.name, doneAt: null, logId: null, createdAt: now, createdBy: s.uid, source: 'claude' } }]);
-  return { added: true, planId: id, date, workout: w.name };
+  return { added: true, ...(name ? { trainee: name } : {}), planId: id, date, workout: w.name };
 }
 
-export async function setSwellingTool(s, { swelling, logId, date }) {
-  const root = `trainees/${s.uid}`;
+export async function setSwellingTool(s, { swelling, logId, date, trainee }) {
+  const { root, name } = await targetOf(s, trainee);
   let log;
   if (logId) {
     const d = await getDoc(s, `${root}/logs/${logId}`);
@@ -149,7 +193,7 @@ export async function setSwellingTool(s, { swelling, logId, date }) {
     log = logs[0];
   }
   await updateDoc(s, `${root}/logs/${log.id}`, { swelling, swellingAt: Date.now(), tracksPain: true });
-  return { saved: true, logId: log.id, date: log.date, workout: log.workoutName, swelling, label: SWELLING_LABELS[swelling] };
+  return { saved: true, ...(name ? { trainee: name } : {}), logId: log.id, date: log.date, workout: log.workoutName, swelling, label: SWELLING_LABELS[swelling] };
 }
 
 // ─── Registration on an McpServer ──────────────────────────────────────────
@@ -166,11 +210,20 @@ const run = fn => async args => {
 const painLevel = z.number().int().min(0).max(10);
 const setSchema = z.object({ weight: z.number().nonnegative().nullable().optional().describe('kg; null or omitted for bodyweight'), reps: z.number().int().nonnegative().nullable().optional() });
 
+const traineeArg = z.string().optional().describe('Admin only: another trainee\'s name (from list_trainees). Omit for the user\'s own data.');
+
 export function registerTools(server, s) {
+  server.registerTool('list_trainees', {
+    title: 'List trainees',
+    description: 'Admin only: every trainee in the app (name, email, id). Pass a name as `trainee` to the other tools to read or write that trainee\'s data.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  }, run(() => listTrainees(s)));
+
   server.registerTool('get_training', {
     title: 'Show plan and workouts',
     description: 'The user\'s workout library, plus the plan (planned / done / missed) and finished workouts (sets, effort, minutes, distance and pace, pain, next-day swelling) between two dates. Defaults to this week (Sunday to Saturday, Israel time). At most 120 days.',
-    inputSchema: { from: z.string().optional().describe('YYYY-MM-DD'), to: z.string().optional().describe('YYYY-MM-DD') },
+    inputSchema: { from: z.string().optional().describe('YYYY-MM-DD'), to: z.string().optional().describe('YYYY-MM-DD'), trainee: traineeArg },
     annotations: { readOnlyHint: true },
   }, run(args => getTraining(s, args)));
 
@@ -187,19 +240,20 @@ export function registerTools(server, s) {
       painAfter: painLevel.optional(),
       note: z.string().max(1000).optional(),
       exercises: z.array(z.object({ name: z.string().min(1), sets: z.array(setSchema).min(1) })).optional().describe('Strength workouts only'),
+      trainee: traineeArg,
     },
   }, run(args => logWorkout(s, args)));
 
   server.registerTool('add_to_plan', {
     title: 'Add a workout to the plan',
     description: 'Places a library workout on a date in the user\'s plan. Skipped if that workout is already on that date.',
-    inputSchema: { workout: z.string().describe('Workout name from the library'), date: z.string().describe('YYYY-MM-DD') },
+    inputSchema: { workout: z.string().describe('Workout name from the library'), date: z.string().describe('YYYY-MM-DD'), trainee: traineeArg },
   }, run(args => addToPlan(s, args)));
 
   server.registerTool('set_swelling', {
     title: 'Set next-day swelling',
     description: 'Records next-day swelling (0 none, 1 light, 2 moderate, 3 strong) on a finished workout. Give logId, or a date to use that day\'s latest workout with pain tracking (default: yesterday, Israel time).',
-    inputSchema: { swelling: z.number().int().min(0).max(3), logId: z.string().optional(), date: z.string().optional().describe('YYYY-MM-DD') },
+    inputSchema: { swelling: z.number().int().min(0).max(3), logId: z.string().optional(), date: z.string().optional().describe('YYYY-MM-DD'), trainee: traineeArg },
   }, run(args => setSwellingTool(s, args)));
 }
 
