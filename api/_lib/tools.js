@@ -9,6 +9,8 @@ import { z } from 'zod';
 import { listDocs, getDoc, listByDate, commit, newDocId, updateDoc } from './firestore.js';
 import { addDays } from '../../src/dates.js';
 import { pace, SWELLING_LABELS } from '../../src/painRun.js';
+import { findExercise } from '../../src/exerciseLibrary.js';
+import { isDemoId, cleanVideoLink } from '../../src/session.js';
 
 const TZ = 'Asia/Jerusalem';
 const norm = t => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -43,7 +45,7 @@ const logView = l => ({
 async function findWorkout(s, root, name) {
   const workouts = await listDocs(s, `${root}/workouts`);
   const w = workouts.find(x => norm(x.name) === norm(name));
-  if (!w) throw new UserError(`No workout named "${name}". Existing workouts: ${workouts.map(x => x.name).join(', ') || '(none)'}. Create it in the app first.`);
+  if (!w) throw new UserError(`No workout named "${name}". Existing workouts: ${workouts.map(x => x.name).join(', ') || '(none)'}. Create it with save_workout first.`);
   return w;
 }
 
@@ -178,6 +180,52 @@ export async function addToPlan(s, { workout, date, trainee }) {
   return { added: true, ...(name ? { trainee: name } : {}), planId: id, date, workout: w.name };
 }
 
+// Creates a library workout, or replaces the one with the same name, as the
+// app's workout editor does (data.js saveWorkout). Exercise names that match
+// the exercise library get its demo when shown, so nothing else is stored.
+export async function saveWorkoutTool(s, a) {
+  const name = (a.name || '').trim().replace(/\s+/g, ' ');
+  if (!name) throw new UserError('name is required.');
+  const activity = a.kind === 'activity';
+  if (!activity && !(a.exercises || []).length) throw new UserError('A strength workout needs exercises.');
+  if (activity && (a.exercises || []).length) throw new UserError('An activity workout has no exercises.');
+  if (!activity && a.tracksDistance) throw new UserError('Distance is only for activity workouts.');
+  const { root, name: traineeName } = await targetOf(s, a.trainee);
+  const workouts = await listDocs(s, `${root}/workouts`);
+  const found = workouts.find(w => norm(w.name) === norm(name));
+  if (found && !a.replace) throw new UserError(`A workout named "${found.name}" already exists. Pass replace: true to overwrite it, or choose another name.`);
+  const now = Date.now();
+  const data = {
+    name,
+    kind: activity ? 'activity' : 'strength',
+    durationMin: a.durationMin ?? null,
+    note: (a.note || '').trim(),
+    tracksDistance: activity && !!a.tracksDistance,
+    tracksPain: !!a.tracksPain,
+    exercises: activity ? [] : a.exercises.map(e => ({
+      name: e.name.trim().replace(/\s+/g, ' '), sets: e.sets ?? null, reps: e.reps ?? null, weight: e.weight ?? null, note: (e.note || '').trim(),
+      ...keptMedia(found?.exercises?.find(x => norm(x.name) === norm(e.name))),
+    })),
+    updatedAt: now,
+    updatedBy: s.uid,
+  };
+  let id;
+  if (found) {
+    id = found.id;
+    await updateDoc(s, `${root}/workouts/${id}`, data);
+  } else {
+    id = newDocId();
+    await commit(s, [{ create: `${root}/workouts/${id}`, data: { ...data, createdAt: now, source: 'claude' } }]);
+  }
+  const noDemo = data.exercises.filter(e => !e.demo && !e.video && !findExercise(e.name)).map(e => e.name);
+  return {
+    saved: true, ...(traineeName ? { trainee: traineeName } : {}), workoutId: id, name, created: !found,
+    ...(noDemo.length ? { withoutDemo: noDemo, hint: 'These names are not in the exercise library, so the app shows a YouTube search instead of an animation.' } : {}),
+  };
+}
+// An exercise kept on a replaced workout keeps the demo or video stored on it.
+const keptMedia = e => ({ demo: isDemoId(e?.demo) ? e.demo : '', video: cleanVideoLink(e?.video) || '' });
+
 export async function setSwellingTool(s, { swelling, logId, date, trainee }) {
   const { root, name } = await targetOf(s, trainee);
   let log;
@@ -243,6 +291,28 @@ export function registerTools(server, s) {
       trainee: traineeArg,
     },
   }, run(args => logWorkout(s, args)));
+
+  server.registerTool('save_workout', {
+    title: 'Create a workout in the library',
+    description: 'Creates a workout in the user\'s library, as the app\'s workout editor does, so it can then be put on the plan with add_to_plan. Strength workouts list exercises (sets × reps, optional target weight in kg and a short note such as rest time). Prefer common Hebrew exercise names (e.g. "גובלט סקוואט", "דדליפט רומני עם משקולות", "לחיצת רגליים", "כפיפת ברכיים בישיבה") so the app shows an animated demo; the result lists names it has no demo for. Activity workouts (a run, a class) have no exercises. Fails if the name exists, unless replace is true. Show the user the workout and get their OK before saving.',
+    inputSchema: {
+      name: z.string().min(1).max(80),
+      kind: z.enum(['strength', 'activity']).optional().describe('default strength'),
+      exercises: z.array(z.object({
+        name: z.string().min(1).max(80),
+        sets: z.number().int().min(1).max(20).optional(),
+        reps: z.number().int().min(1).max(100).optional(),
+        weight: z.number().nonnegative().optional().describe('target kg'),
+        note: z.string().max(200).optional(),
+      })).max(30).optional().describe('Strength workouts only'),
+      durationMin: z.number().positive().optional(),
+      tracksDistance: z.boolean().optional().describe('Activity only: ask for distance in km (a run)'),
+      tracksPain: z.boolean().optional().describe('Ask for pain during/after (0–10) on finishing'),
+      note: z.string().max(500).optional(),
+      replace: z.boolean().optional().describe('Overwrite the existing workout with this name'),
+      trainee: traineeArg,
+    },
+  }, run(args => saveWorkoutTool(s, args)));
 
   server.registerTool('add_to_plan', {
     title: 'Add a workout to the plan',
