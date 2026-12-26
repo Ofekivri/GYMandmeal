@@ -46,13 +46,23 @@ export function listenTrainees(onData, onError) {
 
 // The signed-in user's own trainee doc, live. Carries a one-time message
 // from the admin (afterWorkoutMessage) to show after their next finished
-// workout; it's set per trainee from Claude Code, so only they see it.
+// workout; it's set per trainee (AfterMessageForm), so only they see it.
 export function listenTrainee(uid, onData, onError) {
   return onSnapshot(doc(db, 'trainees', uid), snap => onData(snap.exists() ? { uid, ...snap.data() } : null), onError);
 }
 
 export function markAfterWorkoutMessageShown(uid) {
   return trackWrite('after_message_closed', uid, {}, updateDoc(doc(db, 'trainees', uid), { afterWorkoutMessageShownAt: Date.now() }));
+}
+
+// The admin's message for a trainee's next finished workout. Saving one arms
+// it again even if an earlier one was shown; an empty text cancels it.
+export function saveAfterWorkoutMessage(uid, { text, from }) {
+  return trackWrite(text ? 'after_message_set' : 'after_message_cancel', uid, {}, updateDoc(doc(db, 'trainees', uid), {
+    afterWorkoutMessage: text || null,
+    afterWorkoutMessageFrom: text ? from : null,
+    afterWorkoutMessageShownAt: null,
+  }));
 }
 
 // Live list of a trainee's workouts, oldest first.

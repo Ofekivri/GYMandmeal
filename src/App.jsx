@@ -20,6 +20,7 @@ import History from './History';
 import ExportButton from './ExportButton';
 import Overview from './Overview';
 import AfterWorkoutMessage from './AfterWorkoutMessage';
+import AfterMessageForm from './AfterMessageForm';
 import { withCode } from './errors';
 import { track, trackUser, setScreen, appReady, flush } from './track';
 
@@ -340,6 +341,7 @@ export default function App() {
           onOpen={uid => { switchTrainee(uid, 'overview'); setTab('plan'); }}
         />
       ) : tab === 'plan' ? (<>
+        {isAdmin && !ownAccount && active && <AfterMessageForm key={`message-${activeUid}`} trainee={active} from={firstName} />}
         {ownAccount && <SwellingPrompt uid={activeUid} logs={logs} today={todayKey()} />}
         <Planner
           key={activeUid}
