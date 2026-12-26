@@ -8,14 +8,14 @@ import { todayKey, addDays, weekStart, weekDays, fromKey, dayLabel, DAY_LETTERS 
 import { withCode } from './errors';
 import { appReady } from './track';
 
-const MISSED_LOOKBACK_DAYS = 14;
 // How far back plan items and meals are loaded (keeps Firestore reads low).
 const WINDOW_DAYS = 120;
 
 // Week strip planner and day view. Workouts and meals are placed on dates by
 // hand — by the trainee or the admin — and the day view shows both, planned
-// vs. done. A past, unfinished workout counts as missed and can be moved to
-// today in one tap. A finished workout with a log has no "הסרה" here: it's
+// vs. done. A past, unfinished workout counts as missed: it stays on its own
+// day (red dot, "לא בוצע") and can be moved to today in one tap or removed. There
+// is no pile of missed workouts above the week. A finished workout with a log has no "הסרה" here: it's
 // removed by deleting the log in History, which un-does its plan item too, so
 // the week and History can't drift apart.
 export default function Planner({ uid, editorUid, workouts, onGoToLibrary, onStart, onMarkedDone }) {
@@ -69,9 +69,6 @@ export default function Planner({ uid, editorUid, workouts, onGoToLibrary, onSta
   }, [plan]);
 
   const isMissed = item => !item.doneAt && item.date < today;
-  const missed = (plan || [])
-    .filter(item => isMissed(item) && item.date >= addDays(today, -MISSED_LOOKBACK_DAYS))
-    .sort((a, b) => a.date.localeCompare(b.date));
 
   const run = async fn => {
     setError('');
@@ -110,23 +107,6 @@ export default function Planner({ uid, editorUid, workouts, onGoToLibrary, onSta
   return (
     <div>
       {error && <div className="error" style={{ marginBottom: 12 }}>{error}</div>}
-
-      {missed.length > 0 && (
-        <div className="card missed" style={{ marginBottom: 16 }}>
-          <div style={{ fontWeight: 600, marginBottom: 8 }}>לא בוצעו</div>
-          <div className="list">
-            {missed.map(item => (
-              <div key={item.id} className="plan-row">
-                <div style={{ flex: 1 }}>
-                  <div>{item.workoutName}</div>
-                  <div className="muted">{dayLabel(item.date)}</div>
-                </div>
-                <button className="btn" onClick={() => moveTo(item, today)}>העברה להיום</button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       <WeekNav week={viewWeek} today={today} onChange={goToWeek} />
 

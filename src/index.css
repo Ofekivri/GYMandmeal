@@ -83,7 +83,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badge { font-size: 12px; padding: 2px 8px; border-radius: 6px; }
 .badge.done { background: #e7f5ec; color: #1e5631; }
 .badge.missed { background: var(--danger-bg); color: var(--danger); }
-.card.missed { border-color: #f3c7c3; }
 
 .ex-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .ex-chip { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); cursor: pointer; font-weight: 600; color: var(--muted); }
